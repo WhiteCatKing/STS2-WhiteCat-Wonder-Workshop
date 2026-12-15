@@ -1,0 +1,11 @@
+{
+  "id": "OppressiveCombatUI",
+  "name": "压迫感战斗UI/Oppressive Combat UI",
+  "author": "Oppressive Combat UI",
+  "description": "仅在本机调整《杀戮尖塔 2》的界面表现。",
+  "version": null,
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [],
+  "affects_gameplay": false
+}
