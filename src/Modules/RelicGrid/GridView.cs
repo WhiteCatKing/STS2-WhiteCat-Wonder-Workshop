@@ -8,7 +8,9 @@ namespace OppressiveCombatUI.Modules.RelicGrid;
 internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail) : IDisposable
 {
     public NRelicInventory Inventory => inventory;
-    private readonly Grid grid = new();
+    private Grid grid = new();
+    private readonly LayoutHistory? history = RunLayout.Open();
+    private Dictionary<string,ulong>? identities;
     private readonly Dictionary<ulong,Tile> tiles = [];
     private readonly Control bag = new() { Name = "OcuRelicBag", MouseFilter = Control.MouseFilterEnum.Stop,
         MouseDefaultCursorShape = Control.CursorShape.Drag, Size = Vector2.One * Grid.NormalSize,
@@ -56,6 +58,14 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
     {
         Cancel();
         var holders = inventory.RelicNodes;
+        var next = LayoutHistory.Index(holders.Select(h =>
+            (h.GetInstanceId(), h.Relic.Model.Id.ToString(), h.Relic.Model.FloorAddedToDeck)));
+        if (identities == null && history != null)
+        {
+            grid = history.Load(screen,next,out folded) ?? grid;
+            open = folded ? 0 : 1;
+        }
+        identities = next;
         var live = holders.Select(h => h.GetInstanceId()).ToHashSet();
         foreach (var id in tiles.Keys.Where(id => id != 0 && !live.Contains(id)).ToArray())
         {
@@ -72,12 +82,19 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
                 !Tile.StandardSize(h) || !h.Scale.IsEqualApprox(Vector2.One) ||
                 !Mathf.IsZeroApprox(h.Rotation) || h.HasNode("OcuSilver"))
                 throw new InvalidOperationException("Relic holder layout already customized");
-            grid.Add(id);
+            if (!grid.Cells.ContainsKey(id)) grid.Add(id);
             var tile = new Tile(h,Input,fail);
             tiles.Add(id,tile);
             tile.Flash();
         }
         dirty = false;
+        Remember();
+    }
+
+    private void Remember()
+    {
+        if (identities != null && !MegaCrit.Sts2.Core.Runs.RunManager.Instance.IsCleaningUp)
+            history?.Remember(grid,identities,folded);
     }
 
     public void Tick() => Layout(Math.Min(.05f,(float)inventory.GetProcessDeltaTime()));
@@ -177,6 +194,7 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
             }
             foreach (var id in moving) tiles[id].Flash();
         }
+        if (moving != null || tile.Id == 0) Remember();
         pressed = null;
         targets = null;
         inventory.QueueRedraw();

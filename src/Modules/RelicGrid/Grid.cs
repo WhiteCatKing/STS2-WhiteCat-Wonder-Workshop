@@ -24,7 +24,7 @@ internal sealed class Grid
     public void Resize(Vector2 screen, int count)
     {
         bool first = Step == 0;
-        var target = first ? new Vector2(14, screen.Y * .60f) : Origin / Screen * screen;
+        var target = first ? new Vector2(14, screen.Y * .60f) : screen == Screen ? Origin : Origin / Screen * screen;
         Screen = screen;
         Step = Math.Min(NormalSize, Math.Min(screen.X, screen.Y));
         // Allow a partial cell of unused space on either side of a freely placed bag.
@@ -63,6 +63,35 @@ internal sealed class Grid
                 return;
             }
         throw new InvalidOperationException("No connected relic slot available");
+    }
+
+    // A restored layout starts with temporary IDs. Drop absent relics with the
+    // same reconnection rules as a live removal, then bind the new UI objects.
+    public static Grid Restore(Vector2 screen, Vector2 previousScreen, Vector2 origin,
+        IReadOnlyList<(ulong? Holder, Vector2I Cell)> slots, int count)
+    {
+        var grid = new Grid();
+        if (!previousScreen.IsFinite() || !origin.IsFinite() ||
+            previousScreen.X < 1 || previousScreen.Y < 1 || origin.X < -.01f || origin.Y < -.01f ||
+            origin.X > previousScreen.X || origin.Y > previousScreen.Y)
+            throw new InvalidDataException("Invalid bag position");
+        grid.Screen = previousScreen;
+        grid.Origin = origin;
+        grid.Step = NormalSize;
+        for (int i = 0; i < slots.Count; ++i)
+            grid.Cells.Add((ulong)i + 1, slots[i].Cell);
+        if (grid.Cells.Values.Distinct().Count() != grid.Cells.Count || grid.Flood(0).Count != grid.Cells.Count)
+            throw new InvalidDataException("Invalid relic grid");
+        grid.Resize(previousScreen,grid.Cells.Count);
+        for (int i = 0; i < slots.Count; ++i)
+            if (!slots[i].Holder.HasValue) grid.Remove((ulong)i + 1);
+        var rebound = grid.Cells.Where(pair => pair.Key != 0)
+            .Select(pair => (Id: slots[(int)pair.Key - 1].Holder!.Value, Cell: pair.Value)).ToArray();
+        grid.Cells.Clear();
+        grid.Cells.Add(0,Vector2I.Zero);
+        foreach (var (id,cell) in rebound) grid.Cells.Add(id,cell);
+        grid.Resize(screen,count + 1);
+        return grid;
     }
 
     private void Reflow()

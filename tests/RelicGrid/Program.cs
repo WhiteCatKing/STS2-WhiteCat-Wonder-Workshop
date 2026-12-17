@@ -115,3 +115,56 @@ for (var i=0; i<1600; ++i)
     Verify(grid);
 }
 Console.WriteLine("Passed layout, connectivity, region order, nearest snap and 1600 operations.");
+
+
+// Recreate the journal and every node on each load, as happens after SL.
+string folder = Path.Combine(Path.GetTempPath(),"OCU-layout-" + Guid.NewGuid().ToString("N"));
+string file = Path.Combine(folder,"ui.json");
+List<string> warnings = [];
+LayoutHistory Open() => new(file,warnings.Add);
+try
+{
+    var viewport = new Vector2(1920,1080);
+    Dictionary<string,ulong> Items(ulong id,int count) => LayoutHistory.Index(
+        Enumerable.Range(0,count).Select(i => (id + (ulong)i,i == 0 ? "A" : "B",i < 3 ? 2 : 4)));
+    var first = new Grid();
+    first.Resize(viewport,4);
+    first.MoveBag(new(150,-90));
+    for (ulong i=1;i<=3;i++) first.Add(i);
+    first.Translate(first.Lift(2),Vector2I.Up);
+    var original = first.Origin;
+    var history = Open();
+    history.Remember(first,Items(1,3),false);
+    first.Add(4);
+    history.Remember(first,Items(1,4),false);
+    first.MoveBag(new(180,-60));
+    first.Translate(first.Lift(4),new(0,1));
+    history.Remember(first,Items(1,4),true);
+    var latest = Open().Load(viewport,Items(101,4),out bool collapsed)!;
+    Check(collapsed && latest.Origin == first.Origin,"SL latest anchor");
+    for (ulong i=1;i<=4;i++) Check(first.Cells[i] == latest.Cells[100+i],"SL distinct copies");
+    Verify(latest);
+    var reopened = Open();
+    var old = reopened.Load(viewport,Items(201,3),out collapsed)!;
+    Check(collapsed && old.Origin == original && old.Cells[202]==new Vector2I(2,-1)
+        && old.Cells[203]==new Vector2I(3,-1),"SL rollback shape");
+    old.MoveBag(new(-60,90));
+    reopened.Remember(old,Items(201,3),false);
+    var again = Open().Load(viewport,Items(301,3),out collapsed)!;
+    Check(!collapsed && again.Origin==old.Origin,"SL after rollback");
+    var moved = Open().Load(viewport/2,Items(401,3),out _)!;
+    Verify(moved);
+    Check(moved.Origin==old.Origin/2,"smaller window");
+    var partial = Open().Load(viewport,Items(501,2),out _)!;
+    Check(partial.Origin==old.Origin && partial.Cells.Count==3,"missing snapshot");
+    Verify(partial);
+    Check(warnings.Count==0,"unexpected storage error");
+    File.WriteAllText(file,"{");
+    Check(Open().Load(viewport,Items(1,3),out _) == null && warnings.Count == 1,"bad cache fallback");
+    Console.WriteLine("Passed SL layout, rollback, duplicates, resize and corrupt cache.");
+}
+finally
+{
+    File.Delete(file);
+    if (Directory.Exists(folder)) Directory.Delete(folder);
+}

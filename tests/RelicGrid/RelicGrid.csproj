@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/Modules/RelicGrid/Grid.cs" Link="Grid.cs" />
+    <Compile Include="../../src/Modules/RelicGrid/LayoutHistory.cs" Link="LayoutHistory.cs" />
     <Reference Include="GodotSharp" HintPath="$(GameDir)\data_sts2_windows_x86_64\GodotSharp.dll" />
   </ItemGroup>
 </Project>
