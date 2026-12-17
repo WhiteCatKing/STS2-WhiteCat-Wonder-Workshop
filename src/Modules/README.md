@@ -4,7 +4,7 @@
 
 | 模块 | UI 范围 | 入口与说明 | 状态 |
 | --- | --- | --- | --- |
-| BossHealthBar | 单敌人 Boss 战顶部血条 | [说明](BossHealthBar/README.md) · [入口](BossHealthBar/Module.cs) | v0.3.0 |
+| BossHealthBar | 单 Boss 顶部血条、前景取色和下落效果 | [说明](BossHealthBar/README.md) · [入口](BossHealthBar/Module.cs) | v0.4.0 |
 | MonsterHitSound | 敌方伤害跳字音效 | [说明](MonsterHitSound/README.md) · [入口](MonsterHitSound/Module.cs) | v0.3.0 |
 
 ## 目录约定

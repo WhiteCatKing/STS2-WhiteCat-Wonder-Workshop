@@ -2,7 +2,7 @@
 
 《杀戮尖塔 2》的本地界面 Mod。各模块独立开发，只改变本机画面和声音。联机兼容性尚待实测。
 
-**v0.3.0**　[单 Boss 顶部血条](src/Modules/BossHealthBar/README.md) 使用用户提供的《死亡细胞》普通红条切片，每段扣血都会独立变白、下落和淡出。多敌人房间保留原版血条。[怪物受击音效](src/Modules/MonsterHitSound/README.md) 随敌方每个正伤害数字播放。详见 [更新日志](CHANGELOG.md)。
+**v0.4.0**　[单 Boss 顶部血条](src/Modules/BossHealthBar/README.md) 使用用户提供的《死亡细胞》普通红条切片，将原血条上的毒、灾厄和其他前景色段映射到像素条的明暗纹理中。每段扣血都会独立变白、下落和淡出。多敌人房间保留原版血条。[怪物受击音效](src/Modules/MonsterHitSound/README.md) 随敌方每个正伤害数字播放。详见 [更新日志](CHANGELOG.md)。
 
 ## 常用入口
 

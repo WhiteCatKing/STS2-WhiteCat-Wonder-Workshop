@@ -14,7 +14,7 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         MouseFilter = Control.MouseFilterEnum.Ignore,
         FocusMode = Control.FocusModeEnum.None
     };
-    private readonly List<Control> hidden = [];
+    private readonly ForegroundPalette palette = new();
     private readonly PixelBar art = new();
     private float fraction;
     private readonly List<Hit> hits = [];
@@ -41,18 +41,8 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         boss.MaxHpChanged += Rescale;
         state.CreaturesChanged += CheckRoster;
 
-        // Leave power icons, block counter and the monster's interaction area alone.
-        Hide(native.HpBarContainer);
-        Hide(native.GetNodeOrNull<Control>("%HpLabel"));
-        Hide(native.GetNodeOrNull<Control>("%InfinityTex"));
+        palette.Mount(view, native);
         Redraw();
-    }
-
-    private void Hide(Control? item)
-    {
-        if (item?.Visible != true || (item != native.HpBarContainer && native.HpBarContainer.IsAncestorOf(item))) return;
-        hidden.Add(item);
-        item.Hide();
     }
 
     private void CheckRoster(ICombatState _)
@@ -103,7 +93,7 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
     private void Paint()
     {
         if (disposed) return;
-        try { art.Draw(view, fraction, hits); }
+        try { art.Draw(view, fraction, hits, palette); }
         catch (Exception error) { Fail(error); }
     }
 
@@ -120,9 +110,8 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         boss.CurrentHpChanged -= Changed;
         boss.MaxHpChanged -= Rescale;
         state.CreaturesChanged -= CheckRoster;
-        foreach (var item in hidden)
-            if (GodotObject.IsInstanceValid(item)) item.Show();
-        hidden.Clear();
+        if (GodotObject.IsInstanceValid(view)) view.Material = null;
+        palette.Dispose();
         art.Dispose();
         if (!GodotObject.IsInstanceValid(view)) return;
         view.TreeExiting -= Dispose;

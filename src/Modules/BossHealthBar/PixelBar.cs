@@ -56,7 +56,7 @@ internal sealed class PixelBar : IDisposable
         }
     }
 
-    public void Draw(Control view, float hp, IReadOnlyList<Bar.Hit> hits)
+    public void Draw(Control view, float hp, IReadOnlyList<Bar.Hit> hits, ForegroundPalette palette)
     {
         var size = view.Size;
         if (size.X <= 0 || size.Y <= 0) return;
@@ -80,7 +80,8 @@ internal sealed class PixelBar : IDisposable
                 view.DrawTextureRect(textures[key], new Rect2(start, top, length, height), false);
         }
         if (hp > 0) Strip("lifeBossStartEnd", left-u, u);
-        Strip("lifeFullBoss", left, Edge(hp));
+        palette.SetRange(left, inner, Edge(hp) / inner);
+        Strip("lifeFullBoss", left, inner);
         if (hp >= 1) Strip("lifeBossStartEnd", left + inner, u);
 
         foreach (var hit in hits)
