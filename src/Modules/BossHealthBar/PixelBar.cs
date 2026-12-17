@@ -56,6 +56,16 @@ internal sealed class PixelBar : IDisposable
         }
     }
 
+    public static Rect2 Bounds(Control view)
+    {
+        var size = view.Size;
+        float zoom = Math.Max(0.001f, view.GetScreenTransform().Scale.Y);
+        float Snap(float value) => Mathf.Round(value * zoom) / zoom;
+        var u = Math.Max(1 / zoom, Snap(size.Y / 240));
+        float width = Snap(size.X * .798f);
+        return new Rect2(Snap((size.X - width) * .5f), Snap(size.Y * .106f - 7 * u), width, 14*u);
+    }
+
     public void Draw(Control view, float hp, IReadOnlyList<Bar.Hit> hits, ForegroundPalette palette)
     {
         var size = view.Size;
@@ -63,11 +73,9 @@ internal sealed class PixelBar : IDisposable
         // Snap in output pixels, even when the scene uses a scaled logical viewport.
         float zoom = Math.Max(0.001f, view.GetScreenTransform().Scale.Y);
         float Snap(float value) => Mathf.Round(value * zoom) / zoom;
-        var u = Math.Max(1 / zoom, Snap(size.Y / 240));
-        float width = Snap(size.X * .798f);
+        var box = Bounds(view);
+        float u = box.Size.Y / 14, width = box.Size.X, x = box.Position.X, y = box.Position.Y;
         if (width < 10 * u) return;
-        float x = Snap((size.X - width) * .5f);
-        float y = Snap(size.Y * .106f - 7 * u);
         NineSlice(view, textures["boxHud"], new Rect2(x, y, width, 14*u), u, new Color(1,1,1,.4f));
         NineSlice(view, textures["boxLifeBoss"], new Rect2(x+2*u, y+2*u, width-4*u, 10*u), u, Colors.White);
 

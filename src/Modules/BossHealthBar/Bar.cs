@@ -1,11 +1,12 @@
 using Godot;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 
 namespace OppressiveCombatUI.Modules.BossHealthBar;
 
-internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NHealthBar native) : IDisposable
+internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NHealthBar native, NPowerContainer container) : IDisposable
 {
     private readonly Control view = new()
     {
@@ -14,6 +15,18 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         MouseFilter = Control.MouseFilterEnum.Ignore,
         FocusMode = Control.FocusModeEnum.None
     };
+    private readonly PowerRows powers = new(container);
+    private readonly Label health = new()
+    {
+        Name = "BossHealthValue",
+        MouseFilter = Control.MouseFilterEnum.Ignore,
+        FocusMode = Control.FocusModeEnum.None,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        TextureFilter = CanvasItem.TextureFilterEnum.Linear,
+        ClipText = true
+    };
+    private SceneTree? tree;
     private readonly ForegroundPalette palette = new();
     private readonly PixelBar art = new();
     private float fraction;
@@ -42,7 +55,47 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         state.CreaturesChanged += CheckRoster;
 
         palette.Mount(view, native);
+        view.AddChild(health);
+        health.AddThemeFontOverride("font", native.GetNode<Label>("%HpLabel").GetThemeFont("font"));
+        health.AddThemeColorOverride("font_color", Colors.White);
+        health.AddThemeColorOverride("font_outline_color", Colors.Black);
+        tree = view.GetTree();
+        tree.ProcessFrame += Layout;
+        Layout();
         Redraw();
+    }
+
+    public bool IsFor(Creature candidate) => !disposed && boss == candidate;
+
+    private Rect2 lastBox;
+    private int lastHp = -1, lastMax = -1;
+
+    private void Layout()
+    {
+        if (disposed) return;
+        try
+        {
+            var box = PixelBar.Bounds(view);
+            if (box.Size.X <= 0) return;
+            if (lastBox != box)
+            {
+                lastBox = box;
+                health.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(box.Size.Y * .63f));
+                health.AddThemeConstantOverride("outline_size", Math.Max(2, Mathf.RoundToInt(box.Size.Y * .145f)));
+                health.Size = box.Size;
+                health.Position = box.GetCenter() - health.Size * .5f;
+            }
+            bool show = boss.IsAlive && boss.HpDisplay.ShowsNumbers();
+            if (health.Visible != show) health.Visible = show;
+            if (show && (boss.CurrentHp != lastHp || boss.MaxHp != lastMax))
+            {
+                lastHp = boss.CurrentHp;
+                lastMax = boss.MaxHp;
+                health.Text = $"{lastHp}/{lastMax}";
+            }
+            powers.Layout(view, box);
+        }
+        catch (Exception error) { Fail(error); }
     }
 
     private void CheckRoster(ICombatState _)
@@ -110,6 +163,8 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         boss.CurrentHpChanged -= Changed;
         boss.MaxHpChanged -= Rescale;
         state.CreaturesChanged -= CheckRoster;
+        if (GodotObject.IsInstanceValid(tree)) tree.ProcessFrame -= Layout;
+        powers.Restore();
         if (GodotObject.IsInstanceValid(view)) view.Material = null;
         palette.Dispose();
         art.Dispose();
