@@ -1,12 +1,12 @@
 using Godot;
 using MegaCrit.Sts2.Core.Helpers;
-using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 
 namespace OppressiveCombatUI.Modules.BossHealthBar;
 
-internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NHealthBar native, NPowerContainer container, NSelectionReticle? reticle) : IDisposable
+internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealthBar native, NPowerContainer container, Action<Exception> fail) : IDisposable
 {
     private readonly Control view = new()
     {
@@ -16,7 +16,28 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         FocusMode = Control.FocusModeEnum.None
     };
     private readonly PowerRows powers = new(container);
-    private readonly SelectionHalo? halo = reticle == null ? null : new SelectionHalo(reticle);
+    private readonly SelectionHalo? halo = node.GetNodeOrNull<NSelectionReticle>("%SelectionReticle") is { } reticle
+        ? new SelectionHalo(reticle) : null;
+    private readonly LayerOverride buffs = new(container, -5);
+    private readonly LayerOverride intents = new(node.IntentContainer, -3);
+    private sealed class LayerOverride(CanvasItem target, int layer)
+    {
+        private readonly int index = target.ZIndex;
+        private readonly bool relative = target.ZAsRelative;
+        public void Apply()
+        {
+            if (!GodotObject.IsInstanceValid(target)) return;
+            // Some skins reset the relative z-order after the enemy's entrance animation.
+            if (target.ZAsRelative) target.ZAsRelative = false;
+            if (target.ZIndex != layer) target.ZIndex = layer;
+        }
+        public void Restore()
+        {
+            if (!GodotObject.IsInstanceValid(target)) return;
+            target.ZIndex = index;
+            target.ZAsRelative = relative;
+        }
+    }
     private readonly Label health = new()
     {
         Name = "BossHealthValue",
@@ -27,7 +48,13 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         TextureFilter = CanvasItem.TextureFilterEnum.Linear,
         ClipText = true
     };
-    private SceneTree? tree;
+    private bool dead;
+    private bool numbers;
+    public bool NeedsNewPhase => dead && boss.IsAlive && boss.Monster is TestSubject;
+    public Creature Enemy => boss;
+    public int Weight { get; } = Math.Max(1, boss.MaxHp);
+    public float Center { get; } = node.Hitbox.GetGlobalRect().GetCenter().X;
+    public bool Secondary { get; } = boss.Monster is KinFollower or TorchHeadAmalgam || boss.IsSecondaryEnemy;
     private readonly ForegroundPalette palette = new();
     private readonly PixelBar art = new();
     private float fraction;
@@ -53,7 +80,7 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         view.TreeExiting += Dispose;
         boss.CurrentHpChanged += Changed;
         boss.MaxHpChanged += Rescale;
-        state.CreaturesChanged += CheckRoster;
+        powers.Mount();
 
         palette.Mount(view, native);
         halo?.Mount(view);
@@ -61,47 +88,54 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         health.AddThemeFontOverride("font", native.GetNode<Label>("%HpLabel").GetThemeFont("font"));
         health.AddThemeColorOverride("font_color", Colors.White);
         health.AddThemeColorOverride("font_outline_color", Colors.Black);
-        tree = view.GetTree();
-        tree.ProcessFrame += Layout;
-        Layout();
         Redraw();
     }
 
     private Rect2 lastBox;
     private int lastHp = -1, lastMax = -1;
 
-    private void Layout()
+    public float Layout(Rect2 box, bool alive)
     {
-        if (disposed) return;
-        try
+        if (disposed) return box.End.Y;
+        if (alive)
         {
-            var box = PixelBar.Bounds(view);
-            if (box.Size.X <= 0) return;
-            if (lastBox != box)
-            {
-                lastBox = box;
-                health.AddThemeFontSizeOverride("font_size", Mathf.RoundToInt(box.Size.Y * .63f));
-                health.AddThemeConstantOverride("outline_size", Math.Max(2, Mathf.RoundToInt(box.Size.Y * .145f)));
-                health.Size = box.Size;
-                health.Position = box.GetCenter() - health.Size * .5f;
-            }
-            bool show = boss.IsAlive && boss.HpDisplay.ShowsNumbers();
-            if (health.Visible != show) health.Visible = show;
-            if (show && (boss.CurrentHp != lastHp || boss.MaxHp != lastMax))
-            {
-                lastHp = boss.CurrentHp;
-                lastMax = boss.MaxHp;
-                health.Text = $"{lastHp}/{lastMax}";
-            }
-            powers.Layout(view, box);
-            halo?.Update(box, boss.IsAlive);
+            buffs.Apply();
+            intents.Apply();
+            numbers = boss.HpDisplay.ShowsNumbers();
         }
-        catch (Exception error) { Fail(error); }
-    }
-
-    private void CheckRoster(ICombatState _)
-    {
-        if (state.Enemies.Count != 1 || state.Enemies[0] != boss) Dispose();
+        if (dead == alive)
+        {
+            dead = !alive;
+            hits.Clear();
+            fraction = Ratio();
+            health.AddThemeColorOverride("font_color", dead ? Colors.LightGray : Colors.White);
+            Redraw();
+        }
+        // Don't show a corpse between successive phases of a single enemy.
+        bool visible = alive || boss.Monster is not (TestSubject or PhrogParasite);
+        if (view.Visible != visible) view.Visible = visible;
+        bool show = numbers && visible;
+        if (health.Visible != show) health.Visible = show;
+        int hp = alive ? boss.CurrentHp : 0;
+        bool changed = show && (hp != lastHp || boss.MaxHp != lastMax);
+        if (changed)
+        {
+            lastHp = hp;
+            lastMax = boss.MaxHp;
+            health.Text = $"{lastHp}/{lastMax}";
+        }
+        if (lastBox != box || changed)
+        {
+            float size = Math.Min(box.Size.Y * .63f, box.Size.X / Math.Max(1, health.Text.Length) * 1.28f);
+            health.AddThemeFontSizeOverride("font_size", Math.Max(1, Mathf.RoundToInt(size)));
+            health.AddThemeConstantOverride("outline_size", Math.Max(2, Mathf.RoundToInt(size * .23f)));
+            health.Size = box.Size;
+            health.Position = box.GetCenter() - health.Size * .5f;
+            lastBox = box;
+            Redraw();
+        }
+        halo?.Update(box, alive);
+        return powers.Layout(view, box, alive);
     }
 
     private float Ratio() => Math.Clamp((float)boss.CurrentHp / Math.Max(1, boss.MaxHp), 0, 1);
@@ -121,10 +155,9 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         {
             var before = Math.Clamp((float)oldValue / Math.Max(1, boss.MaxHp), 0, 1);
             fraction = Ratio();
-            if (before == fraction) return;
+            if (before == fraction || oldValue <= 0 || newValue <= 0) { Redraw(); return; }
             var hit = new Hit(before, fraction);
             hits.Add(hit);
-            view.Show();
             Redraw();
             // Each hit owns its clock. A follow-up cannot cancel an earlier falling piece.
             var duration = hit.Healing ? Hit.FlashSeconds : Hit.FallSeconds;
@@ -133,28 +166,23 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
             {
                 if (disposed) return;
                 hit.Age = seconds;
-                if (seconds >= duration)
-                {
-                    hits.Remove(hit);
-                    if (hits.Count == 0 && !boss.IsAlive) view.Hide();
-                }
+                if (seconds >= duration) hits.Remove(hit);
                 Redraw();
             }), 0f, duration, duration);
         }
-        catch (Exception error) { Fail(error); }
+        catch (Exception error) { fail(error); }
     }
 
     private void Paint()
     {
         if (disposed) return;
-        try { art.Draw(view, fraction, hits, palette); }
-        catch (Exception error) { Fail(error); }
-    }
-
-    private void Fail(Exception error)
-    {
-        GD.PrintErr($"[OppressiveCombatUI] Restoring native UI: {error}");
-        Dispose();
+        try
+        {
+            if (!lastBox.HasArea()) return;
+            if (dead) PixelBar.DrawDead(view, lastBox);
+            else art.Draw(view, lastBox, fraction, hits, palette);
+        }
+        catch (Exception error) { fail(error); }
     }
 
     public void Dispose()
@@ -163,8 +191,8 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         disposed = true;
         boss.CurrentHpChanged -= Changed;
         boss.MaxHpChanged -= Rescale;
-        state.CreaturesChanged -= CheckRoster;
-        if (GodotObject.IsInstanceValid(tree)) tree.ProcessFrame -= Layout;
+        buffs.Restore();
+        intents.Restore();
         powers.Restore();
         if (GodotObject.IsInstanceValid(view)) view.Material = null;
         halo?.Dispose();

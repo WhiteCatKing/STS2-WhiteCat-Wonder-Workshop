@@ -4,7 +4,7 @@
 
 | 模块 | UI 范围 | 入口与说明 | 状态 |
 | --- | --- | --- | --- |
-| BossHealthBar | 单 Boss 顶部血条、状态图标、血量和流动金框 | [说明](BossHealthBar/README.md) · [入口](BossHealthBar/Module.cs) | v0.6.0 |
+| BossHealthBar | Boss 和精英分段血条、状态图标、血量和流动金框 | [说明](BossHealthBar/README.md) · [入口](BossHealthBar/Module.cs) | v0.7.0 |
 | MonsterHitSound | 敌方伤害跳字音效 | [说明](MonsterHitSound/README.md) · [入口](MonsterHitSound/Module.cs) | v0.3.0 |
 
 ## 目录约定

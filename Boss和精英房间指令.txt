@@ -1,0 +1,81 @@
+﻿压迫感战斗UI  |  Boss 和精英房间指令
+《杀戮尖塔 2》Steam v0.115.0  |  12 个 Boss 房，12 个精英房
+
+请先进入单人测试局，在控制台复制整行 fight 指令。跳转会替换当前房间。
+最后的 23 是可选的战斗随机种子，删除后可用随机种子。恐惧模式需在开局时选择。
+
+【Boss 房】
+
+仪式兽
+fight CEREMONIAL_BEAST_BOSS 23
+
+同族小队（同族神官、标准 2 名或恐惧 3 名同族信徒）
+fight THE_KIN_BOSS 23
+
+墨影幻灵
+fight VANTOM_BOSS 23
+
+乐加维林族母
+fight LAGAVULIN_MATRIARCH_BOSS 23
+
+灵魂异鱼
+fight SOUL_FYSH_BOSS 23
+
+瀑布巨兽
+fight WATERFALL_GIANT_BOSS 23
+
+帝皇蟹（碾碎爪、火箭）
+fight KAISER_CRAB_BOSS 23
+
+知识恶魔
+fight KNOWLEDGE_DEMON_BOSS 23
+
+无厌沙虫
+fight THE_INSATIABLE_BOSS 23
+
+永世沙漏
+fight AEONGLASS_BOSS 23
+
+女王（火炬头聚合体在下排）
+fight QUEEN_BOSS 23
+
+实验体（三个阶段）
+fight TEST_SUBJECT_BOSS 23
+
+【精英房】
+
+旧日雕像
+fight BYGONE_EFFIGY_ELITE 23
+
+多尼斯异鸟
+fight BYRDONIS_ELITE 23
+
+异蛙寄生虫（第二阶段为 4 只扭动虫）
+fight PHROG_PARASITE_ELITE 23
+
+花园幽灵鳗
+fight PHANTASMAL_GARDENERS_ELITE 23
+
+鬼祟珊瑚群
+fight SKULKING_COLONY_ELITE 23
+
+骇鳗
+fight TERROR_EEL_ELITE 23
+
+残杀千足虫（前、中、后段可复活）
+fight DECIMILLIPEDE_ELITE 23
+
+蜂群术士
+fight ENTOMANCER_ELITE 23
+
+感染棱柱
+fight INFESTED_PRISMS_ELITE 23
+
+骑士团伙（连枷骑士、幽灵骑士、魔法骑士）
+fight KNIGHTS_ELITE 23
+
+机甲骑士
+fight MECHA_KNIGHT_ELITE 23
+
+灵魂枢纽
+fight SOUL_NEXUS_ELITE 23

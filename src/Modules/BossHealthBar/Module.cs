@@ -1,6 +1,5 @@
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
-using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Rooms;
 using OppressiveCombatUI.Core;
@@ -9,7 +8,7 @@ namespace OppressiveCombatUI.Modules.BossHealthBar;
 
 internal sealed class Module : IUiModule
 {
-    private Bar? active;
+    private EncounterBars? active;
 
     public void Attach()
     {
@@ -22,27 +21,10 @@ internal sealed class Module : IUiModule
         try
         {
             Reset();
-            if (state.Encounter?.RoomType != RoomType.Boss) return;
-            var room = NCombatRoom.Instance;
-            if (room?.Ui == null) return;
-            if (state.Enemies.Count != 1)
-            {
-                GD.Print($"[OppressiveCombatUI] Native bar: {state.Encounter.Id.Entry}, enemies={state.Enemies.Count}");
-                return;
-            }
-            var boss = state.Enemies[0];
-            var creature = room.GetCreatureNode(boss);
-            var display = creature?.GetNodeOrNull<NCreatureStateDisplay>("%HealthBar");
-            var powers = display?.GetNodeOrNull<NPowerContainer>("%PowerContainer");
-            var native = display?.GetNodeOrNull<NHealthBar>("%HealthBar");
-            if (native == null || powers == null || boss.MaxHp <= 0 || !boss.IsAlive)
-            {
-                GD.PrintErr("[OppressiveCombatUI] Missing live Boss UI, keeping native bar.");
-                return;
-            }
-            active = new Bar(room.Ui, state, boss, native, powers, creature?.GetNodeOrNull<NSelectionReticle>("%SelectionReticle"));
+            if (state.Encounter?.RoomType is not (RoomType.Boss or RoomType.Elite)) return;
+            if (NCombatRoom.Instance is not { Ui: not null } room) return;
+            active = new EncounterBars(room, state);
             active.Mount();
-            GD.Print($"[OppressiveCombatUI] Mounted {state.Encounter.Id.Entry}, hp={boss.CurrentHp}/{boss.MaxHp}");
         }
         catch (Exception e)
         {
