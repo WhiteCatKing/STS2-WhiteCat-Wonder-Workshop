@@ -2,7 +2,7 @@
   "id": "OppressiveCombatUI",
   "name": "压迫感战斗UI/Oppressive Combat UI",
   "author": "Oppressive Combat UI",
-  "description": "在单敌人 Boss 战中，将血条移到顶部中央。仅在本地改变界面。",
+  "description": "单 Boss 战使用《死亡细胞》普通红条素材，显示在顶部中央。仅更改本地界面。",
   "version": null,
   "min_game_version": "0.115.0",
   "has_pck": false,

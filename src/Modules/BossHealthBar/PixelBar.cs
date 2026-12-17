@@ -2,99 +2,109 @@ using Godot;
 
 namespace OppressiveCombatUI.Modules.BossHealthBar;
 
-// Original pixel art. Coordinates are in a 512 x 22 grid, with the life reservoir at x=16..496.
-internal static class PixelBar
+/// <summary>Draws the supplied normal Boss slices in battle UI coordinates.</summary>
+internal sealed class PixelBar : IDisposable
 {
-    private static readonly Color Ink = new("150f20"), Iron = new("433045"), Edge = new("9a6659"),
-        Brass = new("d6985d"), Light = new("ffe1a0"), Dark = new("271427"), Empty = new("401d30"),
-        Blood = new("de1d43"), Red = new("fb3945"), Glint = new("ff8970"), Shade = new("a50e3a"),
-        Deep = new("690d31"), Burn = new("ffb960");
+    private readonly Dictionary<string, ImageTexture> textures = new();
 
-    // The outer horn, stepped gold bevel and inner garnet form a single mirrored finial.
-    private static readonly string[] Finial =
-    [
-        "  ##                 ",
-        "  #l##               ",
-        "  #lbm##       ###   ",
-        "  #lbbsm##   ##lb#   ",
-        "   #bbsms####lblm#   ",
-        "   ##msm#lll#bsm#### ",
-        "  ##smm#lbbb#m##sbb##",
-        " ##bsm#lb###b#m##### ",
-        "##lbm#lb#ggg#b#mmsb# ",
-        "#llb#lb#ggwrr#b#mm## ",
-        " #bs#b#ggwrrrd#b#s#  ",
-        " #ms#b#grrrddd#b#s#  ",
-        "#bbm#mb#rrddd#b#mm## ",
-        "##bmw#mb#ddd#b#mmsb# ",
-        " ##msm#mb###b#m##### ",
-        "  ##smm#mbbb#m##sbb##",
-        "   ##msm#mmm#bsm#### ",
-        "   #ssmms####msbm#   ",
-        "  #bssmm##   ##sm#   ",
-        "  #bsm##       ###   ",
-        "  #m##               ",
-        "  ##                 "
-    ];
+    public void Load()
+    {
+        try
+        {
+            Read("boxHud", 5, 5);
+            Read("boxLifeBoss", 5, 5);
+            Read("lifeBossStartEnd", 1, 10);
+            Read("lifeFullBoss", 1, 10);
+            Read("lifeDecay", 1, 10);
+            Read("fxLineRed", 16, 7);
+            Read("fxLineGreen", 16, 7);
+            Read("fxPixelWhite", 1, 1);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
 
-    public static void Draw(Control view, float hp, float lag)
+    private void Read(string key, int width, int height)
+    {
+        var path = $"assets/images/BossHealthBar/{key}.png";
+        using var source = typeof(PixelBar).Assembly.GetManifestResourceStream(path)
+            ?? throw new InvalidDataException($"Missing {path}");
+        using var data = new MemoryStream();
+        source.CopyTo(data);
+        using var image = new Image();
+        if (image.LoadPngFromBuffer(data.ToArray()) != Error.Ok ||
+            image.GetWidth() != width || image.GetHeight() != height)
+            throw new InvalidDataException($"Invalid sprite: {path}");
+        textures.Add(key, ImageTexture.CreateFromImage(image));
+    }
+
+    // Use the two original corner pixels on each axis. Stretch only the middle row/column.
+    private static void NineSlice(Control view, Texture2D texture, Rect2 box, float unit, Color tint)
+    {
+        var edge = 2 * unit;
+        ReadOnlySpan<float> src = [0, 2, 3, 5];
+        ReadOnlySpan<float> x = [box.Position.X, box.Position.X + edge, box.End.X - edge, box.End.X];
+        ReadOnlySpan<float> y = [box.Position.Y, box.Position.Y + edge, box.End.Y - edge, box.End.Y];
+        for (int row = 0; row < 3; row++)
+        for (int col = 0; col < 3; col++)
+        {
+            var dest = new Rect2(x[col], y[row], x[col+1] - x[col], y[row+1] - y[row]);
+            var tile = new Rect2(src[col], src[row], src[col+1] - src[col], src[row+1] - src[row]);
+            view.DrawTextureRectRegion(texture, dest, tile, tint);
+        }
+    }
+
+    public void Draw(Control view, float hp, float trail, float age, bool healing)
     {
         var size = view.Size;
         if (size.X <= 0 || size.Y <= 0) return;
-        float px = size.X * .798f / 512;
-        float py = Math.Min(px, size.Y * .062f / 22);
-        var x0 = size.X * .5f - 256 * px;
-        var y0 = size.Y * .106f - 11 * py;
-        void Rect(float x, float y, float width, float height, Color c)
+        // Snap in output pixels, even when the scene uses a scaled logical viewport.
+        float zoom = Math.Max(0.001f, view.GetScreenTransform().Scale.Y);
+        float Snap(float value) => Mathf.Round(value * zoom) / zoom;
+        var u = Math.Max(1 / zoom, Snap(size.Y / 240));
+        float width = Snap(size.X * .798f);
+        if (width < 10 * u) return;
+        float x = Snap((size.X - width) * .5f);
+        float y = Snap(size.Y * .106f - 7 * u);
+        NineSlice(view, textures["boxHud"], new Rect2(x, y, width, 14*u), u, new Color(1,1,1,.4f));
+        NineSlice(view, textures["boxLifeBoss"], new Rect2(x+2*u, y+2*u, width-4*u, 10*u), u, Colors.White);
+
+        float left = x + 3*u, top = y + 2*u, inner = width - 6*u;
+        float live = hp >= 1 ? inner : Math.Clamp(Snap(inner * hp), 1/zoom, inner);
+        float lag = Snap(inner * trail);
+        void Strip(string key, float start, float length)
         {
-            var left = Mathf.Round(x0 + x * px);
-            var top = Mathf.Round(y0 + y * py);
-            var w = Mathf.Round(x0 + (x + width) * px) - left;
-            var h = Mathf.Round(y0 + (y + height) * py) - top;
-            if (w > 0 && h > 0) view.DrawRect(new Rect2(left, top, w, h), c);
+            if (length > 0)
+                view.DrawTextureRect(textures[key], new Rect2(start, top, length, 10*u), false);
         }
-        Rect(12, 3, 488, 16, Ink);
-        Rect(13, 4, 486, 14, Iron);
-        Rect(13, 4, 486, 1, Brass);
-        Rect(14, 5, 484, 1, Edge);
-        Rect(13, 17, 486, 1, Edge);
-        Rect(14, 6, 484, 10, Ink);
-        Rect(16, 7, 480, 8, Dark);
-        Rect(16, 8, 480, 5, Empty);
-        var width = hp * 480;
-        if (lag > hp) Rect(16 + width, 7, 480 * (lag - hp), 8, Burn);
-        Rect(16, 7, width, 8, Blood);
-        Rect(16, 7, width, 1, Glint);
-        Rect(16, 8, width, 2, Red);
-        Rect(16, 12, width, 2, Shade);
-        Rect(16, 14, width, 1, Deep);
-        if (hp is > 0 and < 1) Rect(16 + Math.Max(0, width - 1), 7, Math.Min(1, width), 8, Light);
-        for (int i = 1; i < 20; i++)
+        Strip("lifeBossStartEnd", left-u, u);
+        Strip("lifeFullBoss", left, live);
+        Strip("lifeDecay", left + live, lag - live);
+        if (hp >= 1) Strip("lifeBossStartEnd", left + inner, u);
+
+        // No battle RNG or physics: short-lived sparks move only on this control.
+        if (age >= .25f) return;
+        float t = age / .25f;
+        var tint = new Color(1, 1, 1, 1-t);
+        float front = Math.Clamp(left + live, left+8*u, left+inner-8*u);
+        view.DrawTextureRect(textures[healing ? "fxLineGreen" : "fxLineRed"],
+            new Rect2(front-8*u, top+(1.5f-2*t)*u,16*u,7*u), false,tint);
+        if (healing) return;
+        for (var i = 0; i < 6; i++)
         {
-            int x = 16 + i * 24;
-            if (i % 5 == 0)
-            {
-                Rect(x - 2, 3, 4, 3, Ink);
-                Rect(x - 1, 4, 2, 2, Light);
-                Rect(x - 1, 6, 2, 2, Brass);
-                Rect(x - 1, 14, 2, 3, Edge);
-            }
-            else Rect(x, 5, 1, 2, i % 2 == 0 ? Brass : Iron);
+            float dx = (i-2.5f) * (1+4*t);
+            float dy = 4 + (i%2 == 0 ? -1 : 1) * (2+t*(3+i%3));
+            view.DrawTextureRect(textures["fxPixelWhite"],
+                new Rect2(Snap(front+dx*u), Snap(top+dy*u), u, u), false, tint);
         }
-        for (int y = 0; y < Finial.Length; y++)
-        {
-            var row = Finial[y];
-            for (int x = 0; x < row.Length; x++)
-            {
-                if (row[x] == ' ') continue;
-                var color = row[x] switch
-                {
-                    'l' => Light, 'b' => Brass, 'm' => Iron, 's' => Edge, 'r' => Blood,
-                    'g' => Glint, 'd' => Deep, 'w' => Colors.White, _ => Ink
-                };
-                Rect(x, y, 1, 1, color);
-                Rect(511 - x, y, 1, 1, color);
-            }
-        }
+    }
+
+    public void Dispose()
+    {
+        foreach (var texture in textures.Values) texture.Dispose();
+        textures.Clear();
     }
 }

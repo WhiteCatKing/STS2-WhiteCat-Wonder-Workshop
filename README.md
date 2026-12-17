@@ -2,7 +2,7 @@
 
 《杀戮尖塔 2》的本地界面 Mod。各模块独立开发，只改变本机显示。联机兼容性尚待实测。
 
-**v0.1.0**　[单 Boss 顶部血条](src/Modules/BossHealthBar/README.md) 已在游戏 v0.115.0 中完成单机验证。多敌人房间保留原版显示。详见 [更新日志](CHANGELOG.md)。
+**v0.2.0**　[单 Boss 顶部血条](src/Modules/BossHealthBar/README.md) 使用用户提供的《死亡细胞》普通红条切片。多敌人房间保留原版显示。详见 [更新日志](CHANGELOG.md)。
 
 ## 常用入口
 
@@ -18,7 +18,7 @@
 
 ## 到哪里拿成品
 
-打开桌面快捷方式即可进入仓库。在仓库最外层找到 **OppressiveCombatUI** 文件夹，整夹可放入游戏的 `mods`。脚本会自动完成本机复制。同层的 **OppressiveCombatUI.zip** 供上传或分享，解压到 `mods` 即可。不要同时安装两份。
+打开桌面快捷方式即可进入仓库。在仓库最外层找到 **OppressiveCombatUI** 文件夹，整夹可放入游戏的 `mods`。脚本会自动完成本机复制。同层的 **OppressiveCombatUI.zip** 供本地安装和备份，解压到 `mods` 即可。不要同时安装两份。
 
 只检查工程能否编译时，在仓库中运行以下命令，不会改动游戏。
 

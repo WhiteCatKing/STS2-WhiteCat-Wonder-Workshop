@@ -4,7 +4,7 @@
 
 | 模块 | UI 范围 | 入口与说明 | 状态 |
 | --- | --- | --- | --- |
-| BossHealthBar | 单敌人 Boss 战顶部血条 | [说明](BossHealthBar/README.md) · [入口](BossHealthBar/Module.cs) | 首版 |
+| BossHealthBar | 单敌人 Boss 战顶部血条 | [说明](BossHealthBar/README.md) · [入口](BossHealthBar/Module.cs) | v0.2.0 |
 
 ## 目录约定
 

@@ -10,16 +10,20 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
     private readonly Control view = new()
     {
         Name = "OppressiveBossBar",
+        TextureFilter = CanvasItem.TextureFilterEnum.Nearest,
         MouseFilter = Control.MouseFilterEnum.Ignore,
         FocusMode = Control.FocusModeEnum.None
     };
     private readonly List<Control> hidden = [];
-    private float fraction, trail;
+    private readonly PixelBar art = new();
+    private float fraction, trail, previousTrail, age = 1;
+    private bool healing;
     private Tween? tween;
     private bool disposed;
 
     public void Mount()
     {
+        art.Load();
         parent.AddChild(view);
         view.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         fraction = trail = Ratio();
@@ -39,7 +43,7 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
 
     private void Hide(Control? item)
     {
-        if (item?.Visible != true || native.HpBarContainer.IsAncestorOf(item)) return;
+        if (item?.Visible != true || (item != native.HpBarContainer && native.HpBarContainer.IsAncestorOf(item))) return;
         hidden.Add(item);
         item.Hide();
     }
@@ -57,27 +61,34 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         if (disposed) return;
         try
         {
-            tween?.Kill();
-            fraction = Ratio();
+            var next = Ratio();
+            if (Mathf.IsEqualApprox(next, fraction) && view.Visible == boss.IsAlive) return;
+            if (GodotObject.IsInstanceValid(tween)) tween.Kill();
+            healing = next > fraction;
+            previousTrail = healing ? next : Math.Max(trail, fraction);
+            fraction = next;
             view.Visible = boss.IsAlive;
-            if (fraction >= trail || !boss.IsAlive) trail = fraction;
-            else
-            {
-                tween = view.CreateTween();
-                tween.TweenInterval(0.16);
-                tween.TweenMethod(Callable.From<float>(UpdateTrail), trail, fraction, 0.35)
-                    .SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
-            }
-            Redraw();
+            if (!boss.IsAlive) return;
+            Animate(0);
+            tween = view.CreateTween();
+            float duration = healing ? .25f : .51f;
+            tween.TweenMethod(Callable.From<float>(Animate), 0f, duration, duration);
         }
         catch (Exception error) { Fail(error); }
     }
 
-    private void UpdateTrail(float value) { trail = value; Redraw(); }
+    private void Animate(float elapsed)
+    {
+        age = elapsed;
+        float t = Math.Clamp((age - .16f) / .35f, 0, 1);
+        trail = fraction + (previousTrail - fraction) * (1-t) * (1-t);
+        Redraw();
+    }
+
     private void Paint()
     {
         if (disposed) return;
-        try { PixelBar.Draw(view, fraction, trail); }
+        try { art.Draw(view, fraction, trail, age, healing); }
         catch (Exception error) { Fail(error); }
     }
 
@@ -97,6 +108,7 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         foreach (var item in hidden)
             if (GodotObject.IsInstanceValid(item)) item.Show();
         hidden.Clear();
+        art.Dispose();
         if (!GodotObject.IsInstanceValid(view)) return;
         view.TreeExiting -= Dispose;
         view.Draw -= Paint;
