@@ -10,8 +10,11 @@ internal sealed class Module : IUiModule
 {
     private EncounterBars? active;
 
-    public void Attach()
+    private Action<string>? disable;
+
+    public void Attach(Action<string> disable)
     {
+        this.disable = disable;
         CombatManager.Instance.CombatSetUp += SetUp;
         CombatManager.Instance.CombatEnded += End;
     }
@@ -23,13 +26,12 @@ internal sealed class Module : IUiModule
             Reset();
             if (state.Encounter?.RoomType is not (RoomType.Boss or RoomType.Elite)) return;
             if (NCombatRoom.Instance is not { Ui: not null } room) return;
-            active = new EncounterBars(room, state);
+            active = new EncounterBars(room, state, reason => disable?.Invoke(reason));
             active.Mount();
         }
         catch (Exception e)
         {
-            Reset();
-            GD.PrintErr($"[OppressiveCombatUI] Boss bar setup: {e}");
+            disable?.Invoke(e.ToString());
         }
     }
 
@@ -43,6 +45,7 @@ internal sealed class Module : IUiModule
 
     public void Dispose()
     {
+        disable = null;
         CombatManager.Instance.CombatSetUp -= SetUp;
         CombatManager.Instance.CombatEnded -= End;
         Reset();

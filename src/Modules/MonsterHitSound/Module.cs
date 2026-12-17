@@ -13,11 +13,13 @@ internal sealed class Module : IUiModule
     private readonly Harmony harmony = new(Owner);
     private static AudioStreamOggVorbis? sound;
     private static bool failed;
+    private static Action<string>? disableModule;
     private static readonly System.Reflection.MethodInfo Target = AccessTools.Method(
         typeof(NDamageNumVfx), nameof(NDamageNumVfx.Create), [typeof(Creature), typeof(int), typeof(bool)]);
 
-    public void Attach()
+    public void Attach(Action<string> disable)
     {
+        disableModule = disable;
         const string path = "assets/audio/MonsterHitSound/hit_flesh.ogg";
         using var source = typeof(Module).Assembly.GetManifestResourceStream(path)
             ?? throw new InvalidDataException($"Missing {path}");
@@ -27,14 +29,20 @@ internal sealed class Module : IUiModule
             ?? throw new InvalidDataException($"Invalid audio: {path}");
         failed = false;
         // The DamageResult overload already forwards here. Patching both would double the sound.
-        harmony.Patch(Target, postfix: new HarmonyMethod(typeof(Module), nameof(OnNumber)));
+        harmony.Patch(Target, postfix: new HarmonyMethod(typeof(Module), nameof(OnNumber)) { priority = Priority.Last });
     }
 
-    private static void OnNumber(Creature __0, int __1, NDamageNumVfx? __result)
+    private static void OnNumber(Creature __0, int __1, NDamageNumVfx? __result, bool __runOriginal)
     {
-        if (failed || sound == null || __result == null || __1 <= 0 || !__0.IsEnemy) return;
+        if (failed || sound == null || __result == null || __1 <= 0) return;
         try
         {
+            if (!__0.IsEnemy) return;
+            if (!__runOriginal || HasAudio(__result))
+            {
+                Stop("Damage number replaced or already has audio");
+                return;
+            }
             var settings = SaveManager.Instance.SettingsSave;
             float gain = Math.Clamp(settings.VolumeMaster * settings.VolumeSfx, 0f, 1f);
             if (gain <= 0) return;
@@ -51,13 +59,30 @@ internal sealed class Module : IUiModule
         }
         catch (Exception error)
         {
-            failed = true;
-            GD.PrintErr($"[OppressiveCombatUI] Hit sound disabled: {error}");
+            Stop(error.ToString());
         }
+    }
+
+    private static bool HasAudio(Node parent)
+    {
+        for (int i = 0; i < parent.GetChildCount(); i++)
+        {
+            var node = parent.GetChild(i);
+            if (node is AudioStreamPlayer or AudioStreamPlayer2D or AudioStreamPlayer3D || HasAudio(node)) return true;
+        }
+        return false;
+    }
+
+    private static void Stop(string reason)
+    {
+        failed = true;
+        Callable.From(() => disableModule?.Invoke(reason)).CallDeferred();
     }
 
     public void Dispose()
     {
+        failed = true;
+        disableModule = null;
         if (Target != null) harmony.Unpatch(Target, HarmonyPatchType.Postfix, Owner);
         sound?.Dispose();
         sound = null;

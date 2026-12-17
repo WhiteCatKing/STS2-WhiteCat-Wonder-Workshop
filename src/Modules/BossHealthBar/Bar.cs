@@ -18,24 +18,37 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
     private readonly PowerRows powers = new(container);
     private readonly SelectionHalo? halo = node.GetNodeOrNull<NSelectionReticle>("%SelectionReticle") is { } reticle
         ? new SelectionHalo(reticle) : null;
+    private readonly BlockBadge block = new(native.GetNode<Control>("%BlockContainer"));
+    private readonly LayerOverride shield = new(native.GetNode<Control>("%BlockContainer"), -5);
     private readonly LayerOverride buffs = new(container, -5);
     private readonly LayerOverride intents = new(node.IntentContainer, -3);
     private sealed class LayerOverride(CanvasItem target, int layer)
     {
         private readonly int index = target.ZIndex;
         private readonly bool relative = target.ZAsRelative;
+        private bool applied;
         public void Apply()
         {
             if (!GodotObject.IsInstanceValid(target)) return;
-            // Some skins reset the relative z-order after the enemy's entrance animation.
-            if (target.ZAsRelative) target.ZAsRelative = false;
-            if (target.ZIndex != layer) target.ZIndex = layer;
+            if (applied)
+            {
+                if (target.ZAsRelative || target.ZIndex < layer)
+                    throw new InvalidOperationException($"{target.Name} draw order was taken over");
+                return;
+            }
+            if (!relative && index >= layer) return;
+            target.ZAsRelative = false;
+            target.ZIndex = layer;
+            applied = true;
         }
         public void Restore()
         {
-            if (!GodotObject.IsInstanceValid(target)) return;
-            target.ZIndex = index;
-            target.ZAsRelative = relative;
+            if (!applied || !GodotObject.IsInstanceValid(target)) return;
+            if (!target.ZAsRelative && target.ZIndex == layer)
+            {
+                target.ZIndex = index;
+                target.ZAsRelative = relative;
+            }
         }
     }
     private readonly Label health = new()
@@ -83,12 +96,20 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         powers.Mount();
 
         palette.Mount(view, native);
+        RenderingServer.FramePreDraw += PositionBlock;
         halo?.Mount(view);
         view.AddChild(health);
         health.AddThemeFontOverride("font", native.GetNode<Label>("%HpLabel").GetThemeFont("font"));
         health.AddThemeColorOverride("font_color", Colors.White);
         health.AddThemeColorOverride("font_outline_color", Colors.Black);
         Redraw();
+    }
+
+    private void PositionBlock()
+    {
+        if (disposed) return;
+        try { block.Place(view, lastBox, !dead); }
+        catch (Exception e) { fail(e); }
     }
 
     private Rect2 lastBox;
@@ -99,6 +120,9 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         if (disposed) return box.End.Y;
         if (alive)
         {
+            if (palette.TakenOver)
+                throw new InvalidOperationException("Another UI took over the health bar");
+            shield.Apply();
             buffs.Apply();
             intents.Apply();
             numbers = boss.HpDisplay.ShowsNumbers();
@@ -191,6 +215,9 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         disposed = true;
         boss.CurrentHpChanged -= Changed;
         boss.MaxHpChanged -= Rescale;
+        RenderingServer.FramePreDraw -= PositionBlock;
+        shield.Restore();
+        block.Restore();
         buffs.Restore();
         intents.Restore();
         powers.Restore();

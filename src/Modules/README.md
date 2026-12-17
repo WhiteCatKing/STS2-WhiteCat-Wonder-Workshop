@@ -4,8 +4,8 @@
 
 | 模块 | UI 范围 | 入口与说明 | 状态 |
 | --- | --- | --- | --- |
-| BossHealthBar | Boss 和精英分段血条、状态图标、血量和流动金框 | [说明](BossHealthBar/README.md) · [入口](BossHealthBar/Module.cs) | v0.7.0 |
-| MonsterHitSound | 敌方伤害跳字音效 | [说明](MonsterHitSound/README.md) · [入口](MonsterHitSound/Module.cs) | v0.3.0 |
+| BossHealthBar | Boss 和精英分段血条、状态图标、血量和流动金框 | [说明](BossHealthBar/README.md) · [入口](BossHealthBar/Module.cs) | v0.8.0 |
+| MonsterHitSound | 敌方伤害跳字音效 | [说明](MonsterHitSound/README.md) · [入口](MonsterHitSound/Module.cs) | v0.8.0 |
 
 ## 目录约定
 
@@ -28,7 +28,8 @@ src/
 
 ## 接入和移除
 
-1. 用稳定英文名命名代码目录和素材子目录。模块的构造函数不接触游戏状态。在 `Attach()` 中挂载；即使只完成部分挂载，`Dispose()` 也应能安全重复调用。
-2. 在 `ModuleCatalog.Factories` 中加一项，例如 `() => new Modules.Example.Module(),`，将 Example 换成实际目录名。入口捕获启动异常。事件回调、场景退出和重连的异常处理由模块负责。
+1. 用稳定英文名命名代码目录和素材子目录。模块的构造函数不接触游戏状态。在 `Attach(Action<string> disable)` 中挂载。即使只完成部分挂载，`Dispose()` 也应能安全重复调用。
+2. 在 `ModuleCatalog.Factories` 中登记标识和工厂，例如 `("Example", () => new Modules.Example.Module()),`，将 Example 换成实际目录名。入口捕获启动异常。事件回调、场景退出和重连的异常处理由模块负责。
 3. 记录操作了哪些原版节点和属性、如何恢复。场景退出时释放相关资源，避免缓存已销毁的 Godot 节点。不能用一个模块的加载顺序保证另一个模块正常工作。
 4. 临时移除工厂注册，确认原版 UI 及其余模块可独立工作。删除模块时移除注册、模块目录和专属素材，更新索引。
+5. 各模块自行检查独占节点与挂钩，遵守 [兼容规则](../../AGENTS.md)。发现冲突时停止写入并调用 `disable(原因)`，在绘制或补丁回调内应延迟到安全时点卸载。入口只按注册标识移除这个实例。注册标识同时用作 `disabled-modules.txt` 的逐行开关。

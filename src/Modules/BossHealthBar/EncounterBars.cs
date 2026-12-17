@@ -7,7 +7,7 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 namespace OppressiveCombatUI.Modules.BossHealthBar;
 
 /// <summary>Owns the slots for one encounter, independently of the lifetime of enemy sprites.</summary>
-internal sealed class EncounterBars(NCombatRoom room, CombatState state) : IDisposable
+internal sealed class EncounterBars(NCombatRoom room, CombatState state, Action<string> disable) : IDisposable
 {
     private readonly Control root = new()
     {
@@ -22,6 +22,8 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state) : IDisp
     private readonly List<Bar[]> rows = [];
     private SceneTree? tree;
     private bool disposed;
+
+    private bool stopping;
 
     public void Mount()
     {
@@ -50,7 +52,8 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state) : IDisp
             var display = node.GetNodeOrNull<NCreatureStateDisplay>("%HealthBar");
             var native = display?.GetNodeOrNull<NHealthBar>("%HealthBar");
             var powers = display?.GetNodeOrNull<NPowerContainer>("%PowerContainer");
-            if (powers == null || native == null) continue;
+            if (powers == null || native == null || native.GetNodeOrNull<Control>("%BlockContainer") == null)
+                throw new InvalidOperationException("Native enemy UI was replaced or is incomplete");
 
             // A fresh wave replaces the defeated roster. A death alone never changes the grid.
             if (newcomers == null && slots.Count > 0 && !slots.Values.Any(Living)) ClearWave();
@@ -71,7 +74,7 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state) : IDisp
 
     private void Tick()
     {
-        if (disposed) return;
+        if (disposed || stopping) return;
         try
         {
             SyncEnemies();
@@ -99,13 +102,19 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state) : IDisp
 
     private void Fail(Exception error)
     {
-        GD.PrintErr($"[OppressiveCombatUI] Restoring native UI: {error}");
-        Dispose();
+        if (disposed || stopping) return;
+        stopping = true;
+        // Failure may originate in a Godot draw callback. Unmount outside the traversal.
+        Callable.From(() => { if (!disposed) disable(error.ToString()); }).CallDeferred();
     }
 
     private void ClearWave()
     {
-        foreach (var bar in slots.Values) bar.Dispose();
+        foreach (var bar in slots.Values)
+        {
+            try { bar.Dispose(); }
+            catch (Exception e) { GD.PrintErr($"[OppressiveCombatUI] Bar cleanup: {e}"); }
+        }
         slots.Clear();
         rows.Clear();
     }

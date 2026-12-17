@@ -21,13 +21,19 @@ internal sealed class ForegroundPalette : IDisposable
     private Control? container, foreground, delayed;
     private uint containerLayer, delayedLayer;
     private bool routed;
+    public bool TakenOver => routed && GodotObject.IsInstanceValid(container) &&
+        (container.VisibilityLayer != 0 || !container.Visible ||
+         (GodotObject.IsInstanceValid(delayed) && delayed.VisibilityLayer != 0) ||
+         (GodotObject.IsInstanceValid(foreground) &&
+          (foreground.GetParent() != container || !foreground.Visible)));
 
     public void Mount(Control view, NHealthBar native)
     {
         container = native.HpBarContainer;
         foreground = native.GetNode<Control>("%HpForegroundContainer");
         delayed = native.GetNode<Control>("%HpMiddleground");
-        if (foreground.GetParent() != container || !foreground.IsInsideTree())
+        if (foreground.GetParent() != container || !foreground.IsInsideTree() ||
+            !container.Visible || !foreground.Visible || container.VisibilityLayer == 0 || foreground.VisibilityLayer == 0)
             throw new InvalidOperationException("Unsupported health bar hierarchy");
 
         view.AddChild(swatch);
@@ -51,6 +57,8 @@ internal sealed class ForegroundPalette : IDisposable
     private void UpdateTransform()
     {
         if (foreground == null || foreground.Size.X <= 0 || foreground.Size.Y <= 0) return;
+        // Measure the native tip in source pixels, independent of this slot's width.
+        material.SetShaderParameter("tip", Math.Min(.02f, 3f / foreground.Size.X));
         var scale = (Vector2)swatch.Size / foreground.Size;
         swatch.CanvasTransform = Transform2D.Identity.Scaled(scale) * foreground.GetTransform().AffineInverse();
     }
@@ -69,8 +77,8 @@ internal sealed class ForegroundPalette : IDisposable
                 foreground.IsInsideTree() && foreground.GetParent() == container)
                 RenderingServer.CanvasItemSetParent(foreground.GetCanvasItem(), container.GetCanvasItem());
         }
-        if (routed && GodotObject.IsInstanceValid(container)) container.VisibilityLayer = containerLayer;
-        if (routed && GodotObject.IsInstanceValid(delayed)) delayed.VisibilityLayer = delayedLayer;
+        if (routed && GodotObject.IsInstanceValid(container) && container.VisibilityLayer == 0) container.VisibilityLayer = containerLayer;
+        if (routed && GodotObject.IsInstanceValid(delayed) && delayed.VisibilityLayer == 0) delayed.VisibilityLayer = delayedLayer;
         if (GodotObject.IsInstanceValid(swatch)) swatch.QueueFree();
         material.Dispose();
         shader.Dispose();
@@ -80,6 +88,7 @@ internal sealed class ForegroundPalette : IDisposable
         shader_type canvas_item;
         uniform sampler2D palette : filter_nearest, repeat_disable;
         uniform vec3 bar;
+        uniform float tip;
         varying float local_x;
         void vertex() {
             local_x = VERTEX.x;
@@ -87,7 +96,12 @@ internal sealed class ForegroundPalette : IDisposable
         vec4 read_palette(float x) {
             // Avoid the transparent tips of the native mask. Average a narrow band so
             // animated detail (e.g. Doom) doesn't turn a single texel into a tall streak.
-            float u = clamp(x, 0.003, 0.997);
+            // Extend the nearest solid column to both caps. The HP edge can land
+            // half an output pixel beyond the native tip after pixel snapping.
+            float inset = min(tip, 0.25 * bar.z);
+            float u = x <= bar.z || bar.z >= 1.0
+                ? clamp(x, inset, bar.z - inset)
+                : clamp(x, 0.0, 1.0);
             vec4 sum = vec4(0.0);
             for (int i = 5; i <= 9; i++) {
                 sum += texture(palette, vec2(u, (float(i) + 0.5) / 16.0));
@@ -115,7 +129,9 @@ internal sealed class ForegroundPalette : IDisposable
                     float value = COLOR.r / 0.828;
                     float gleam = max(0.0, COLOR.g - COLOR.b);
                     vec3 tinted = mix(source * value, vec3(1.0), gleam * 0.62);
-                    COLOR.rgb = mix(COLOR.rgb, clamp(tinted, 0.0, 1.0), sample_color.a);
+                    // The viewport already composited the layers. Alpha describes
+                    // mask coverage. Blending it over the sprite again leaks red.
+                    COLOR.rgb = clamp(tinted, 0.0, 1.0);
                 }
             }
         }
