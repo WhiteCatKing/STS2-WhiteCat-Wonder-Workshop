@@ -15,7 +15,6 @@ internal sealed class PixelBar : IDisposable
             Read("boxLifeBoss", 5, 5);
             Read("lifeBossStartEnd", 1, 10);
             Read("lifeFullBoss", 1, 10);
-            Read("lifeDecay", 1, 10);
             Read("fxLineRed", 16, 7);
             Read("fxLineGreen", 16, 7);
             Read("fxPixelWhite", 1, 1);
@@ -57,7 +56,7 @@ internal sealed class PixelBar : IDisposable
         }
     }
 
-    public void Draw(Control view, float hp, float trail, float age, bool healing)
+    public void Draw(Control view, float hp, IReadOnlyList<Bar.Hit> hits)
     {
         var size = view.Size;
         if (size.X <= 0 || size.Y <= 0) return;
@@ -73,32 +72,41 @@ internal sealed class PixelBar : IDisposable
         NineSlice(view, textures["boxLifeBoss"], new Rect2(x+2*u, y+2*u, width-4*u, 10*u), u, Colors.White);
 
         float left = x + 3*u, top = y + 2*u, inner = width - 6*u;
-        float live = hp >= 1 ? inner : Math.Clamp(Snap(inner * hp), 1/zoom, inner);
-        float lag = Snap(inner * trail);
+        float Edge(float ratio) => ratio <= 0 ? 0 : Math.Clamp(Snap(inner * ratio), 1/zoom, inner);
+        float height = 10*u;
         void Strip(string key, float start, float length)
         {
             if (length > 0)
-                view.DrawTextureRect(textures[key], new Rect2(start, top, length, 10*u), false);
+                view.DrawTextureRect(textures[key], new Rect2(start, top, length, height), false);
         }
-        Strip("lifeBossStartEnd", left-u, u);
-        Strip("lifeFullBoss", left, live);
-        Strip("lifeDecay", left + live, lag - live);
+        if (hp > 0) Strip("lifeBossStartEnd", left-u, u);
+        Strip("lifeFullBoss", left, Edge(hp));
         if (hp >= 1) Strip("lifeBossStartEnd", left + inner, u);
 
-        // No battle RNG or physics: short-lived sparks move only on this control.
-        if (age >= .25f) return;
-        float t = age / .25f;
-        var tint = new Color(1, 1, 1, 1-t);
-        float front = Math.Clamp(left + live, left+8*u, left+inner-8*u);
-        view.DrawTextureRect(textures[healing ? "fxLineGreen" : "fxLineRed"],
-            new Rect2(front-8*u, top+(1.5f-2*t)*u,16*u,7*u), false,tint);
-        if (healing) return;
-        for (var i = 0; i < 6; i++)
+        foreach (var hit in hits)
         {
-            float dx = (i-2.5f) * (1+4*t);
-            float dy = 4 + (i%2 == 0 ? -1 : 1) * (2+t*(3+i%3));
-            view.DrawTextureRect(textures["fxPixelWhite"],
-                new Rect2(Snap(front+dx*u), Snap(top+dy*u), u, u), false, tint);
+            if (hit.Healing) continue;
+            // Exact displacement at each 60 Hz reference frame, scaled from the 22-unit sample.
+            float n = hit.Age * 60;
+            float drop = Snap(.05f * n * (n+1) * height / 22);
+            float start = Edge(hit.After);
+            float length = Edge(hit.Before) - start;
+            if (length <= 0) continue;
+            var block = new Rect2(left + start + u, top + drop, length, height);
+            view.DrawTextureRect(textures["fxPixelWhite"], block, false,
+                new Color(1, 1, 1, 1 - hit.Age / Bar.Hit.FallSeconds));
+        }
+
+        foreach (var hit in hits)
+        {
+            if (hit.Age >= Bar.Hit.FlashSeconds) continue;
+            var tint = new Color(1, 1, 1, 1 - hit.Age / Bar.Hit.FlashSeconds);
+            var center = new Vector2(left + Edge(hit.After) + u, top + height / 2);
+            var line = textures[hit.Healing ? "fxLineGreen" : "fxLineRed"];
+            var sizePx = line.GetSize() * (1.5f * height / line.GetHeight());
+            view.DrawSetTransform(center, Mathf.Pi / 2, Vector2.One);
+            view.DrawTextureRect(line, new Rect2(-sizePx / 2, sizePx), false, tint);
+            view.DrawSetTransform(Vector2.Zero, 0, Vector2.One);
         }
     }
 

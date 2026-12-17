@@ -2,7 +2,7 @@
   "id": "OppressiveCombatUI",
   "name": "压迫感战斗UI/Oppressive Combat UI",
   "author": "Oppressive Combat UI",
-  "description": "单 Boss 战使用《死亡细胞》普通红条素材，显示在顶部中央。仅更改本地界面。",
+  "description": "单 Boss 顶部红条受击时逐段变白、下落淡出。敌人每个伤害跳字播放一次受击声。仅影响本地表现。",
   "version": null,
   "min_game_version": "0.115.0",
   "has_pck": false,

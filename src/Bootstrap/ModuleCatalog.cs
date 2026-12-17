@@ -8,5 +8,6 @@ internal static class ModuleCatalog
     internal static readonly Func<IUiModule>[] Factories =
     [
         () => new Modules.BossHealthBar.Module(),
+        () => new Modules.MonsterHitSound.Module(),
     ];
 }
