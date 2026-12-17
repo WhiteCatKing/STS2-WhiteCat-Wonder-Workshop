@@ -6,7 +6,7 @@ using MegaCrit.Sts2.Core.Nodes.Combat;
 
 namespace OppressiveCombatUI.Modules.BossHealthBar;
 
-internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NHealthBar native, NPowerContainer container) : IDisposable
+internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NHealthBar native, NPowerContainer container, NSelectionReticle? reticle) : IDisposable
 {
     private readonly Control view = new()
     {
@@ -16,6 +16,7 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         FocusMode = Control.FocusModeEnum.None
     };
     private readonly PowerRows powers = new(container);
+    private readonly SelectionHalo? halo = reticle == null ? null : new SelectionHalo(reticle);
     private readonly Label health = new()
     {
         Name = "BossHealthValue",
@@ -55,6 +56,7 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         state.CreaturesChanged += CheckRoster;
 
         palette.Mount(view, native);
+        halo?.Mount(view);
         view.AddChild(health);
         health.AddThemeFontOverride("font", native.GetNode<Label>("%HpLabel").GetThemeFont("font"));
         health.AddThemeColorOverride("font_color", Colors.White);
@@ -64,8 +66,6 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         Layout();
         Redraw();
     }
-
-    public bool IsFor(Creature candidate) => !disposed && boss == candidate;
 
     private Rect2 lastBox;
     private int lastHp = -1, lastMax = -1;
@@ -94,6 +94,7 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
                 health.Text = $"{lastHp}/{lastMax}";
             }
             powers.Layout(view, box);
+            halo?.Update(box, boss.IsAlive);
         }
         catch (Exception error) { Fail(error); }
     }
@@ -166,6 +167,7 @@ internal sealed class Bar(NCombatUi parent, CombatState state, Creature boss, NH
         if (GodotObject.IsInstanceValid(tree)) tree.ProcessFrame -= Layout;
         powers.Restore();
         if (GodotObject.IsInstanceValid(view)) view.Material = null;
+        halo?.Dispose();
         palette.Dispose();
         art.Dispose();
         if (!GodotObject.IsInstanceValid(view)) return;

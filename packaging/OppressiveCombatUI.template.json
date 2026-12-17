@@ -2,7 +2,7 @@
   "id": "OppressiveCombatUI",
   "name": "压迫感战斗UI/Oppressive Combat UI",
   "author": "Oppressive Combat UI",
-  "description": "单 Boss 顶部血条显示血量和状态图标，保留原版色段与扣血白块。Boss 房预选目标时对应血条亮起金框。敌人每个伤害跳字播放一次受击声。仅影响本地表现。",
+  "description": "单 Boss 顶部血条显示血量和状态图标，保留原版色段与扣血白块。预选时仅新版顶部血条显示流动的圆角金框。敌人每个伤害跳字播放一次受击声。仅影响本地表现。",
   "version": null,
   "min_game_version": "0.115.0",
   "has_pck": false,
