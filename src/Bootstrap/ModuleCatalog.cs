@@ -9,5 +9,6 @@ internal static class ModuleCatalog
     [
         ("BossHealthBar", () => new Modules.BossHealthBar.Module()),
         ("MonsterHitSound", () => new Modules.MonsterHitSound.Module()),
+        ("RelicGrid", () => new Modules.RelicGrid.Module()),
     ];
 }
