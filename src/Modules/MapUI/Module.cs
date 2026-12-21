@@ -1,4 +1,5 @@
 using Godot;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.ControllerInput;
 using MegaCrit.Sts2.Core.Nodes;
@@ -13,6 +14,11 @@ namespace OppressiveCombatUI.Modules.MapUI;
 internal sealed class Module : IUiModule
 {
     private const BindingFlags Fields = BindingFlags.NonPublic | BindingFlags.Instance;
+    private const string PatchOwner = "OppressiveCombatUI.MapUI";
+    private static readonly MethodInfo? CursorUpdate = typeof(NMapDrawings).GetMethod(
+        "UpdateLocalCursor", Fields, null, Type.EmptyTypes, null);
+    private readonly Harmony harmony = new(PatchOwner);
+    private static Module? active;
     private static readonly FieldInfo? Tilted = typeof(NCursorManager).GetField("_overriddenCursorTilted", Fields);
     private static readonly FieldInfo? Flat = typeof(NCursorManager).GetField("_overriddenCursorNotTilted", Fields);
     private SceneTree? tree;
@@ -34,6 +40,11 @@ internal sealed class Module : IUiModule
             try
             {
                 if (Tilted == null || Flat == null) throw new InvalidOperationException("无法识别当前光标所有者");
+                if (CursorUpdate?.ReturnType != typeof(void))
+                    throw new InvalidOperationException("无法识别地图光标刷新方法");
+                harmony.Patch(CursorUpdate, prefix: new HarmonyMethod(typeof(Module), nameof(BeforeLocalCursor))
+                    { priority = Priority.Last });
+                active = this;
                 tree = (SceneTree)Engine.GetMainLoop();
                 tree.ProcessFrame += Update;
             }
@@ -44,6 +55,46 @@ internal sealed class Module : IUiModule
     private bool OwnsCursor(NCursorManager manager) =>
         clear != null && ReferenceEquals(Flat!.GetValue(manager), clear)
                       && ReferenceEquals(Tilted!.GetValue(manager), clear);
+
+    // Tool changes can replace the OS cursor several times between process
+    // frames. Only defer this map's visual refresh while both slots are ours.
+    private static bool BeforeLocalCursor(NMapDrawings __instance)
+    {
+        var module = active;
+        if (module?.stop == null || module.owner == null) return true;
+        try
+        {
+            var map = module.screen;
+            if (!GodotObject.IsInstanceValid(map) || map!.Drawings != __instance ||
+                !map.IsOpen || !map.IsVisibleInTree() || map.IsTraveling ||
+                !GodotObject.IsInstanceValid(module.rig?.Root) || !module.rig!.Root.IsVisibleInTree() ||
+                !GodotObject.IsInstanceValid(module.owner) || module.owner != NGame.Instance?.CursorManager ||
+                !module.OwnsCursor(module.owner))
+                return true;
+
+            // Remember the latest mode, not the mode at the start of the
+            // gesture. Release restores it on focus loss or a UI handoff.
+            (module.originalFlat, module.originalTilted, module.originalHotspot) =
+                NativeCursor(__instance.GetLocalDrawingMode());
+            return false;
+        }
+        catch (Exception ex)
+        {
+            module.Fail(ex);
+            return true;
+        }
+    }
+
+    private static (Image? Flat, Image? Tilted, Vector2 Hotspot) NativeCursor(DrawingMode mode)
+    {
+        if (mode != DrawingMode.Drawing && mode != DrawingMode.Erasing)
+            return (null, null, Vector2.Zero);
+        bool erase = mode == DrawingMode.Erasing;
+        return (
+            PreloadManager.Cache.GetAsset<Image>(erase ? NMapDrawings.erasingCursorPath : NMapDrawings.drawingCursorPath),
+            PreloadManager.Cache.GetAsset<Image>(erase ? NMapDrawings.erasingCursorTiltedPath : NMapDrawings.drawingCursorTiltedPath),
+            erase ? NMapDrawings.erasingCursorHotspot : NMapDrawings.drawingCursorHotspot);
+    }
 
     private void Update()
     {
@@ -77,8 +128,7 @@ internal sealed class Module : IUiModule
             }
 
             var manager = NGame.Instance!.CursorManager;
-            // Vanilla replaces the cursor on tool changes. Reacquire it without
-            // interrupting the current trip, even when the mouse just left the window.
+            // A different cursor owner must still be detected and respected.
             bool changed = owner != null && (owner != manager || !OwnsCursor(manager));
             if (changed) Release(resetMotion: false);
             if (owner == null)
@@ -89,16 +139,10 @@ internal sealed class Module : IUiModule
                 var tilted = Tilted!.GetValue(manager);
                 if (flat != null || tilted != null)
                 {
-                    bool erase = mode == DrawingMode.Erasing;
-                    string path = erase ? NMapDrawings.erasingCursorPath : NMapDrawings.drawingCursorPath;
-                    string tilt = erase ? NMapDrawings.erasingCursorTiltedPath : NMapDrawings.drawingCursorTiltedPath;
-                    if ((!erase && mode != DrawingMode.Drawing) ||
-                        !ReferenceEquals(flat, PreloadManager.Cache.GetAsset<Image>(path)) ||
-                        !ReferenceEquals(tilted, PreloadManager.Cache.GetAsset<Image>(tilt)))
+                    var native = NativeCursor(mode);
+                    if (!ReferenceEquals(flat, native.Flat) || !ReferenceEquals(tilted, native.Tilted))
                         throw new InvalidOperationException("已有自定义地图光标，保留现有效果");
-                    originalHotspot = erase ? NMapDrawings.erasingCursorHotspot : NMapDrawings.drawingCursorHotspot;
-                    originalFlat = (Image)flat!;
-                    originalTilted = (Image)tilted!;
+                    (originalFlat, originalTilted, originalHotspot) = native;
                 }
             }
 
@@ -187,9 +231,11 @@ internal sealed class Module : IUiModule
     public void Dispose()
     {
         stop = null;
+        if (active == this) active = null;
         if (GodotObject.IsInstanceValid(tree)) tree!.ProcessFrame -= Update;
         Detach();
         clear?.Dispose();
         clear = null;
+        if (CursorUpdate != null) harmony.Unpatch(CursorUpdate, HarmonyPatchType.Prefix, PatchOwner);
     }
 }
