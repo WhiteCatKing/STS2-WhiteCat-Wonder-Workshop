@@ -9,8 +9,8 @@ internal readonly record struct HandPositions(Vector2? Quill, Vector2? Eraser);
 // Only time is retained. Re-project on the live pointer and viewport every frame.
 internal sealed class HandSwitch
 {
-    internal const double Handoff = .5;
-    internal const double Clearance = .14;
+    internal const double Handoff = .4;
+    internal const double Clearance = .08;
     private bool sourceIsLeft;
     private double elapsed;
     private bool previousMiddle;
@@ -42,15 +42,15 @@ internal sealed class HandSwitch
         float scale = bounds.Size.Y / 1080f;
         float p = (float)Math.Min(1, elapsed / Handoff);
         float edge = sourceIsLeft ? bounds.End.X + 16 * scale : bounds.Position.X - 16 * scale;
-        // Ease in from the side and accelerate down. Never ease the locked axis.
+        // Start down at full speed. Only ease the incoming hand as it lands.
         var entering = new Vector2(tip.X + (edge - tip.X) * (1 - p) * (1 - p), tip.Y);
         float distance = bounds.End.Y - tip.Y;
-        float y = bounds.End.Y - distance * (1 - p) * (1 + .5f * p);
+        float y = bounds.End.Y - distance * (1 - p);
         if (elapsed > Handoff)
         {
             // Match the speed at the bottom, then clear even the raised feather.
             float t = (float)((elapsed - Handoff) / Clearance);
-            float initial = (float)(1.5 * Clearance / Handoff) * distance;
+            float initial = (float)(Clearance / Handoff) * distance;
             y = bounds.End.Y + t * (initial + (Math.Max(initial, 320 * scale) - initial) * t);
         }
         var leaving = new Vector2(tip.X, y);

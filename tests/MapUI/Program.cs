@@ -145,22 +145,27 @@ foreach (var rect in new[] { new Rect2(0,0,320,180), new Rect2(13,22,1024,768),
         var start = swap.Advance(rect, point, press, 0);
         Check((press ? start.Quill : start.Eraser) == point &&
               (press ? start.Eraser : start.Quill) == null, "initial hand");
-        for (int i = 1; i <= fps / 2; ++i)
+        // At 144 Hz the 400 ms boundary falls between two frames.
+        int frames = (int)Math.Ceiling(.4 * fps);
+        for (int i = 1; i <= frames; ++i)
         {
             point = rect.Position + rect.Size * new Vector2(.1f + 1.6f * i / fps, .89f - i / (float)fps);
-            var pair = swap.Advance(rect, point, press, step);
+            double time = Math.Min(.4, i * step);
+            var pair = swap.Advance(rect, point, press, time - (i - 1) * step);
             var arriving = (press ? pair.Eraser : pair.Quill)!.Value;
             var exiting = (press ? pair.Quill : pair.Eraser)!.Value;
             Check(arriving.Y == point.Y && exiting.X == point.X, "axis lock");
-            if (i == fps / 2)
+            float expectedY = point.Y + (rect.End.Y - point.Y) * (float)(time / .4);
+            Check(Math.Abs(exiting.Y - expectedY) < .001f, "no slow start");
+            if (i == frames)
                 Check(arriving == point && exiting.Y == rect.End.Y, "simultaneous handoff");
             else
                 Check(exiting.Y > point.Y && exiting.Y < rect.End.Y &&
                       (press ? arriving.X < point.X : arriving.X > point.X), "side and bottom");
         }
-        var tail = swap.Advance(rect, point, press, .09);
+        var tail = swap.Advance(rect, point, press, .04);
         Check((press ? tail.Quill : tail.Eraser)!.Value.Y > rect.End.Y, "clearance");
-        var reverse = swap.Advance(rect, point, !press, .09);
+        var reverse = swap.Advance(rect, point, !press, .04);
         Check((press ? reverse.Quill : reverse.Eraser)!.Value.Y == rect.End.Y, "reverse tail");
         swap.Advance(rect, point, press, .15);
     }
@@ -183,7 +188,7 @@ Check(switching.Advance(wide, at, false, .18) == new HandPositions(at, null), "r
 switching.Advance(wide, at, true, 1);
 switching.Advance(wide, at, false, .35);
 Check(switching.Advance(wide, at, true, .35) == new HandPositions(null, at), "reverse to eraser");
-Console.WriteLine("Both directions, moving axes, 500 ms handoff, tail, resize and 10000 reversals OK.");
+Console.WriteLine("Both directions, moving axes, 400 ms handoff, tail, resize and 10000 reversals OK.");
 
 // Irregular wall-clock samples around the exact docking boundary, with
 // the pointer on each corner and an in-flight change in viewport size.
@@ -195,11 +200,11 @@ foreach (var position in new[] { Vector2.Zero, new Vector2(1919, 0), new Vector2
     {
         trip.Advance(narrow, at, press, .073);
         trip.Advance(wide, position, press, .193);
-        var landed = trip.Advance(wide, position, press, .234);
+        var landed = trip.Advance(wide, position, press, .134);
         Vector2 bottomEdge = new(position.X, wide.End.Y);
         Check(landed == (press ? new HandPositions(bottomEdge, position)
                               : new HandPositions(position, bottomEdge)), "corner handoff");
-        var lastFrame = trip.Advance(wide, position, press, .139);
+        var lastFrame = trip.Advance(wide, position, press, .079);
         Check((press ? lastFrame.Quill : lastFrame.Eraser)!.Value.Y > wide.End.Y + 300,
             "exit margin");
         var finished = trip.Advance(wide, position, press, .001);
@@ -216,9 +221,9 @@ Check(sampled.Sample(wide, at, true, .33) == penOnly, "pre-press stall");
 var going = sampled.Sample(wide, at, false, .24);
 Check(going == new HandSwitch().Advance(wide, at, true, .24), "short hold");
 Check(sampled.Sample(wide, at, true, .24) == penOnly, "short reversal");
-Check(sampled.Sample(wide, at, true, .5) == new HandPositions(new(at.X, wide.End.Y), at),
+Check(sampled.Sample(wide, at, true, .4) == new HandPositions(new(at.X, wide.End.Y), at),
     "timed handoff after reversal");
 Check(sampled.Sample(wide, at, false, .72) == eraserOnly, "pre-release stall");
-Check(sampled.Sample(wide, at, false, .5) == new HandPositions(at, new(at.X, wide.End.Y)),
+Check(sampled.Sample(wide, at, false, .4) == new HandPositions(at, new(at.X, wide.End.Y)),
     "timed return");
 Console.WriteLine("Frame stalls before presses and releases OK.");
