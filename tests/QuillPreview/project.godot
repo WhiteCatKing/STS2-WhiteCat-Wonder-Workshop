@@ -1,0 +1,13 @@
+config_version=5
+[application]
+config/name="羽笔试握   ·   空格抬腕   /   左右键落笔   /   Tab 演示   /   Esc 退出"
+run/main_scene="res://Demo.tscn"
+config/features=PackedStringArray("4.5", "C#")
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/vsync/vsync_mode=1
+[dotnet]
+project/assembly_name="QuillDemo"
+[rendering]
+renderer/rendering_method="gl_compatibility"

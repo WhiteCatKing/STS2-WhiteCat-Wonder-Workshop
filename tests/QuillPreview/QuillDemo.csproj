@@ -1,0 +1,13 @@
+<Project Sdk="Godot.NET.Sdk/4.5.1">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Modules/MapUI/Quill*.cs" Link="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../assets/runtime/images/MapUI/*.png">
+      <LogicalName>assets/images/MapUI/%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+</Project>

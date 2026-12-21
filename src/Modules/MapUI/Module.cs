@@ -76,7 +76,10 @@ internal sealed class Module : IUiModule
             var manager = NGame.Instance!.CursorManager;
             // Vanilla replaces (or clears) the override when switching tools.
             // Leave the eraser visible and accept only the game's own quill pair.
-            if (owner != null && (owner != manager || !OwnsCursor(manager))) Release();
+            // A right click can replace the vanilla cursor twice (down and up).
+            // Keep the running finger springs alive across that handoff.
+            if (owner != null && (owner != manager || !OwnsCursor(manager)))
+                Release(resetMotion: false);
             if (owner == null)
             {
                 var mode = map.Drawings.GetLocalDrawingMode();
@@ -108,7 +111,8 @@ internal sealed class Module : IUiModule
                 throw new InvalidOperationException("羽笔节点失去原挂载点");
             // Only the animated parts lag. The nib stays at viewport mouse position.
             float scale = rect.Size.Y / 1080f;
-            bool down = Input.IsMouseButtonPressed(MouseButton.Left) || map.Drawings.IsLocalDrawing();
+            bool down = QuillMotion.Pressing(Input.IsMouseButtonPressed(MouseButton.Left),
+                Input.IsMouseButtonPressed(MouseButton.Right));
             var pose = motion.Step(mouse, scale, map.GetProcessDeltaTime(), down);
             rig.Apply(mouse, scale, pose);
             rig.Root.Transform = map.GetGlobalTransformWithCanvas().AffineInverse() * rig.Root.Transform;
@@ -129,7 +133,7 @@ internal sealed class Module : IUiModule
         if (screen?.IsVisibleInTree() != true) Release();
     }
 
-    private void Release()
+    private void Release(bool resetMotion = true)
     {
         if (owner == null) return;
         var previous = owner;
@@ -143,7 +147,7 @@ internal sealed class Module : IUiModule
             else previous.StopOverridingCursor();
         }
         originalQuill = originalTilted = null;
-        motion = new();
+        if (resetMotion) motion = new();
     }
 
     private void Detach()

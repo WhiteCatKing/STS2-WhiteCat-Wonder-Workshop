@@ -35,3 +35,35 @@ foreach (float scale in new[] { 720 / 1080f, 1f, 1440 / 1080f, 2f })
     Check(float.IsFinite(pose.Hand) && Math.Abs(pose.Pen) < .05f, "re-entry");
 }
 Console.WriteLine("Quill motion OK: 4 frame rates x 4 scales.");
+// A single sampled press should complete the pinch even at 240 Hz.
+foreach (int fps in new[] { 30, 60, 144, 240 })
+{
+    var left = new QuillMotion();
+    var right = new QuillMotion();
+    var max = 0f;
+    for (int frame = 0; frame < fps; ++frame)
+    {
+        Pose a = left.Step(Vector2.Zero, 1, 1d / fps, QuillMotion.Pressing(frame == 0, false));
+        Pose b = right.Step(Vector2.Zero, 1, 1d / fps, QuillMotion.Pressing(false, frame == 0));
+        Check(a == b, "left and right diverged");
+        max = Math.Max(max, a.Pressure);
+        if (frame == fps - 1) Check(a.Pressure < .001f, "tap stuck");
+    }
+    Check(max > .84f, "tap too short");
+}
+
+// Sample a wider range than the live springs allow. Pointer Y=0 is the worst case.
+float clearance = float.PositiveInfinity;
+var end = QuillArm.Sections[^1];
+foreach (float x in new[] { end.Left, end.Right })
+for (int pen = -20; pen <= 10; ++pen)
+for (int hand = -15; hand <= 10; ++hand)
+for (int arm = -14; arm <= 16; ++arm)
+{
+    var grip = new Vector2(80.4f,14.45f).Rotated(Mathf.DegToRad(pen));
+    var wrist = grip + new Vector2(248,259).Rotated(Mathf.DegToRad(hand));
+    var edge = wrist + new Vector2(x - 288, end.Y - 342).Rotated(Mathf.DegToRad(arm));
+    clearance = Math.Min(clearance, edge.Y - 1080);
+}
+Check(clearance > 200, "arm end in frame");
+Console.WriteLine($"Tap parity OK. Minimum offscreen margin {clearance:F1} at 1080p.");

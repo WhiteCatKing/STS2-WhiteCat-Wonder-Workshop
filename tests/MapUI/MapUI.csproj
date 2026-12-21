@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/Modules/MapUI/QuillMotion.cs" Link="QuillMotion.cs" />
+    <Compile Include="../../src/Modules/MapUI/QuillArm.cs" Link="QuillArm.cs" />
     <Reference Include="GodotSharp" HintPath="$(GameDir)\data_sts2_windows_x86_64\GodotSharp.dll" />
   </ItemGroup>
 </Project>
