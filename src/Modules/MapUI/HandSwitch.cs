@@ -9,8 +9,8 @@ internal readonly record struct HandPositions(Vector2? Quill, Vector2? Eraser);
 // Only time is retained. Re-project on the live pointer and viewport every frame.
 internal sealed class HandSwitch
 {
-    internal const double Handoff = .4;
-    internal const double Clearance = .08;
+    internal const double Handoff = .2;
+    internal const double Clearance = .04;
     private bool sourceIsLeft;
     private double elapsed;
     private bool previousMiddle;

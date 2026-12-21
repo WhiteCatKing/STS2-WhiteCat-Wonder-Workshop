@@ -74,8 +74,8 @@ public partial class Demo : Node2D
                 + .41f * S(5.6f, 6.5f) - .47f * S(7.3f, 8.65f),
                 .34f + .2f * S(1.6f, 2.4f) - .2f * S(2.6f, 3.2f)
                 - .21f * S(5.6f, 6.5f) + .21f * S(7.3f, 8.65f));
-            middle = t >= .8f && t < 2.6f || t >= 3.5f && t < 3.8f ||
-                t >= 3.98f && t < 4.85f || t >= 5.7f && t < 7.65f;
+            middle = t >= .8f && t < 2.6f || t >= 3.5f && t < 3.65f ||
+                t >= 3.74f && t < 4.85f || t >= 5.7f && t < 7.65f;
             down = t >= .26f && t < .46f || t >= 8.8f && t < 9.14f;
             if (capture) delta = 1.0 / 60;
         }
