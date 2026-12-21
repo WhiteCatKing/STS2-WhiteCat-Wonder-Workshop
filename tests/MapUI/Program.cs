@@ -52,6 +52,30 @@ foreach (int fps in new[] { 30, 60, 144, 240 })
     Check(max > .84f, "tap too short");
 }
 
+// Finger offsets are relative to the palm. Motion, tapping and holding must
+// all keep the same three supporting-finger tracks as an idle hand.
+foreach (int fps in new[] { 30, 60, 144, 240 })
+{
+    var idle = new QuillMotion();
+    var busy = new QuillMotion();
+    var cycle = new Vector3[4 * fps];
+    var peak = Vector3.Zero;
+    for (int i = 0; i < cycle.Length * 2; i++)
+    {
+        var t = (float)i / fps;
+        Pose a = idle.Step(Vector2.Zero, 1, 1d / fps, false);
+        Pose b = busy.Step(new Vector2(Mathf.Sin(t * 9) * 140, t * 35), 1, 1d / fps,
+            i % 7 == 0 || t is >= 1 and < 5);
+        Vector3 rest = new(a.Fingers.Y, a.Fingers.Z, a.Fingers.W);
+        Check(rest == new Vector3(b.Fingers.Y, b.Fingers.Z, b.Fingers.W), "pinch leaked into idle");
+        if (i < cycle.Length) cycle[i] = rest;
+        else Check((cycle[i - cycle.Length] - rest).Length() < .0002f, "idle discontinuity");
+        peak = peak.Max(rest.Abs());
+    }
+    Check(peak[(int)peak.MinAxisIndex()] > .1f && peak[(int)peak.MaxAxisIndex()] < .25f, "idle amplitude");
+}
+Console.WriteLine("Three independent idle tracks OK.");
+
 // Sample a wider range than the live springs allow. Pointer Y=0 is the worst case.
 float clearance = float.PositiveInfinity;
 var end = QuillArm.Sections[^1];
