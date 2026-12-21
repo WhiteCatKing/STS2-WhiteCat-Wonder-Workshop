@@ -8,6 +8,7 @@ internal sealed class HandPair
     private readonly QuillRig quill;
     private readonly EraserRig eraser;
     private QuillMotion right = new(), left = new(mirrored: true);
+    private readonly QuillGears gears = new();
     private HandSwitch transition = new();
 
     internal HandPair()
@@ -41,10 +42,11 @@ internal sealed class HandPair
         // Keep both springs warm. Translation during a swap is not pointer velocity.
         var (tip, penPose) = right.Track(bounds, mouse, scale, delta, penDown && !middle, previewLift);
         var (_, blockPose) = left.Track(bounds, mouse, scale, delta, middle, previewLift);
+        float travel = gears.Advance(delta);
         var points = transition.Sample(bounds, tip, middle, delta);
         quill.Root.Visible = points.Quill.HasValue;
         eraser.Root.Visible = points.Eraser.HasValue;
-        if (points.Quill is Vector2 q) quill.Apply(q, scale, penPose);
+        if (points.Quill is Vector2 q) quill.Apply(q, scale, penPose, travel);
         if (points.Eraser is Vector2 e) eraser.Apply(e, scale, blockPose);
         return points;
     }

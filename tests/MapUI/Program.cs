@@ -227,3 +227,17 @@ Check(sampled.Sample(wide, at, false, .72) == eraserOnly, "pre-release stall");
 Check(sampled.Sample(wide, at, false, .2) == new HandPositions(at, new(at.X, wide.End.Y)),
     "timed return");
 Console.WriteLine("Frame stalls before presses and releases OK.");
+
+// The train runs independently of the hand switch and can repeat indefinitely.
+foreach (var fps in new[] { 30, 60, 144, 240 })
+{
+    var gears = new QuillGears();
+    for (int frame = 1; frame <= fps * 401; ++frame)
+    {
+        double expected = (frame * 3.6 / fps) % 720;
+        double difference = Math.Abs(gears.Advance(1d / fps) - expected);
+        Check(Math.Min(difference, Math.Abs(720 - difference)) < .0001, "continuous gear drive");
+    }
+    Check(Math.Abs(gears.Advance(0) - 3.6) < .0001, "gear clock after two wraps");
+}
+Console.WriteLine("Continuous gear motion across two full clock cycles OK.");

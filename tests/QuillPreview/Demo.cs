@@ -6,7 +6,7 @@ using System;
 public partial class Demo : Node2D
 {
     private HandPair rig = null!;
-    private bool automatic, capture;
+    private bool automatic, capture, closeUp;
     private int frame;
     private string directory = "";
     private float error, elapsed;
@@ -16,6 +16,7 @@ public partial class Demo : Node2D
         rig = new HandPair();
         AddChild(rig.Root);
         var args = OS.GetCmdlineUserArgs();
+        closeUp = Array.IndexOf(args, "gears") >= 0;
         if (args.Length > 0) { capture = automatic = true; directory = args[0]; }
         if (!DisplayServer.GetName().Equals("headless")) Input.MouseMode = Input.MouseModeEnum.Hidden;
         if (capture) RenderingServer.FramePostDraw += Save;
@@ -29,6 +30,7 @@ public partial class Demo : Node2D
     {
         if (input is not InputEventKey { Pressed: true, Echo: false } e) return;
         if (e.Keycode == Key.Escape) GetTree().Quit();
+        if (e.Keycode == Key.G) closeUp = !closeUp;
         if (e.Keycode == Key.Tab) { automatic = !automatic; frame = 0; elapsed = 0; rig.Reset(); }
     }
     public override void _Draw()
@@ -65,7 +67,14 @@ public partial class Demo : Node2D
         float? lift = Input.IsKeyPressed(Key.Space) ? 1 : null;
         bool down = QuillMotion.Pressing(Input.IsMouseButtonPressed(MouseButton.Left), Input.IsMouseButtonPressed(MouseButton.Right));
         bool middle = Input.IsMouseButtonPressed(MouseButton.Middle);
-        if (automatic)
+        if (closeUp)
+        {
+            // Inspect the gear train at a fixed scale without changing the game camera.
+            pos = size * .5f;
+            middle = false;
+            if (capture) { down = false; lift = 0; delta = 1d / 60; }
+        }
+        else if (automatic)
         {
             float t = capture ? frame / 60f : elapsed;
             elapsed = (elapsed + (float)delta) % 10;
@@ -79,9 +88,13 @@ public partial class Demo : Node2D
             down = t >= .26f && t < .46f || t >= 8.8f && t < 9.14f;
             if (capture) delta = 1.0 / 60;
         }
+        float zoom = closeUp ? 6f : 1f;
+        var center = size * .5f + new Vector2(312, 43) * (size.Y / 1080f);
+        rig.Root.Transform = new Transform2D(Vector2.Right * zoom, Vector2.Down * zoom,
+            closeUp ? size * .5f - center * zoom : Vector2.Zero);
         var points = rig.Update(bounds, pos, delta, down, middle, lift);
-        if (points.Quill is Vector2 q) error = Math.Max(error, rig.Nib.DistanceTo(q));
-        if (points.Eraser is Vector2 e) error = Math.Max(error, rig.Corner.DistanceTo(e));
+        if (points.Quill is Vector2 q) error = Math.Max(error, rig.Nib.DistanceTo(rig.Root.ToGlobal(q)));
+        if (points.Eraser is Vector2 e) error = Math.Max(error, rig.Corner.DistanceTo(rig.Root.ToGlobal(e)));
         if (!capture && error > .01f) GD.PushWarning($"Max anchor error: {error} px");
         frame++;
         QueueRedraw();
