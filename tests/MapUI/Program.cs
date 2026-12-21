@@ -76,37 +76,45 @@ foreach (int fps in new[] { 30, 60, 144, 240 })
 }
 Console.WriteLine("Three independent idle tracks OK.");
 
-// Simulate leaving a small window, moving and clicking on another screen,
-// resizing the window while parked, then returning at a different edge.
+// A single trip around the window tests sliding, corners, returning to
+// the viewport, and the wrist's response to projected (not desktop) motion.
 foreach (var size in new[] { new Vector2(320, 180), new Vector2(640, 360), new Vector2(1280, 720) })
-foreach (var direction in new[] { Vector2.Up, Vector2.Down, Vector2.Left, Vector2.Right,
-    new Vector2(.25f, -1), new Vector2(-1, .25f), Vector2.One, -Vector2.One })
 {
     var rect = new Rect2(new Vector2(7, 13), size);
     var tracked = new QuillMotion();
-    var span = size - Vector2.One;
-    var start = rect.Position + span * .5f;
     var reference = new QuillMotion();
-    var rest = reference.Step(start, 1, 1d / 60, false);
-    var first = tracked.Track(rect, start, 1, 1d / 60, false);
-    Check(first == (start, rest), "inside");
-    var stopped = tracked.Track(rect, start + direction * span * 3, 1, 1d / 60, true);
-    var edge = rect.Position + span * (.5f * (Vector2.One + direction));
-    Check(stopped.Tip.DistanceTo(edge) < .001f && stopped.Pose == rest, "first crossing");
-    for (int i = 0; i < 80; i++)
-        Check(tracked.Track(rect, new Vector2(-1000, i * 20), 1, .03, i % 2 == 0) == stopped, "outside drift");
+    float right = size.X - 1, bottom = size.Y - 1;
+    void At(float x, float y, float tx, float ty, bool outside = true)
+    {
+        var target = rect.Position + new Vector2(tx, ty);
+        var frame = tracked.Track(rect, rect.Position + new Vector2(x, y), 1, 1d / 60, outside);
+        Check(frame.Tip == target && rect.HasPoint(frame.Tip), "nearest edge or corner");
+        Check(frame.Pose == reference.Step(target, 1, 1d / 60, false), "desktop click or excess velocity");
+    }
+    At(120, 90, 120, 90, false);
+    At(20, -300, 20, 0);
+    At(210, -30, 210, 0);
+    At(210, -4000, 210, 0);
+    At(right + 1, -22, right, 0);
+    At(right + 90, 12, right, 12);
+    At(right + 10, bottom - 1, right, bottom - 1);
+    At(right + 20, bottom + 1, right, bottom);
+    At(226, bottom + 140, 226, bottom);
+    At(49, bottom + 10, 49, bottom);
+    At(-40, bottom + 55, 0, bottom);
+    At(-8, bottom + .5f, 0, bottom + .5f);
+    At(-500, 22, 0, 22);
+    At(-1, -1, 0, 0);
+    At(13.5f, 71.25f, 13.5f, 71.25f, false);
+    At(right + .5f, bottom + .5f, right + .5f, bottom + .5f, false);
     var small = new Rect2(0, 0, 201, 101);
-    var resized = tracked.Track(small, -size, 1, .04, true);
-    Check(resized.Tip.DistanceTo(new Vector2(100,50) * (Vector2.One + direction)) < .001f, "resize");
-    var back = new Vector2(168.35f, 72);
-    var entry = tracked.Track(small, back, 1, 1d / 60, false);
-    Check(entry == (back, reference.Step(start, 1, 1d / 60, false)), "re-entry adds velocity");
+    Check(tracked.Track(small, new Vector2(138, -40), 1, .04, false).Tip == new Vector2(138, 0), "resize");
 }
 var outside = new QuillMotion();
 var one = new Rect2(0, 0, 1, 1);
 Check(outside.Track(one, new Vector2(23, -5), 1, .02, true).Tip == Vector2.Zero, "outside on launch");
 Check(outside.Track(one, new Vector2(-42, 1), 1, .02, true).Tip == Vector2.Zero, "tiny window");
-Console.WriteLine("Viewport exit, parking, resize and re-entry OK.");
+Console.WriteLine("Nearest edges, corners, resize and re-entry OK.");
 
 // Sample a wider range than the live springs allow. Pointer Y=0 is the worst case.
 float clearance = float.PositiveInfinity;

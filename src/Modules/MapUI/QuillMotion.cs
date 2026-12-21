@@ -31,48 +31,27 @@ internal sealed class QuillMotion
     private bool started;
 
     private Rect2 lastBounds;
-    private Vector2 tip;
-    private Pose pose;
-    private bool parked;
-
-    // Only constrain the drawing. Leave desktop input and the game's hit tests alone.
+    // Project each axis independently onto the visible pixel range. Keep
+    // fractional in-window coordinates exact, including on scaled displays.
     internal (Vector2 Tip, Pose Pose) Track(Rect2 bounds, Vector2 raw, float scale, double delta,
         bool down, float? previewLift = null)
     {
-        bool resized = bounds != lastBounds;
-        if (bounds.HasPoint(raw))
-        {
-            if (parked || resized) started = false; // Ignore travel across the desktop.
-            parked = false;
-            tip = raw;
-            pose = Step(tip, scale, delta, down, previewLift);
-        }
-        else
-        {
-            Vector2 min = bounds.Position, max = (bounds.End - Vector2.One).Max(min);
-            if (lastBounds.Size != Vector2.Zero && resized)
-            {
-                var fraction = (tip - lastBounds.Position) / (lastBounds.Size - Vector2.One).Max(Vector2.One);
-                tip = (min + fraction * (max - min)).Clamp(min, max);
-            }
-            if (!started && !parked) tip = raw.Clamp(min, max);
-            else if (!parked)
-            {
-                // Stop both axes at the first edge crossed, including diagonal exits.
-                Vector2 from = tip.Clamp(min, max);
-                Vector2 d = raw - from;
-                float t = 1;
-                for (int axis = 0; axis < 2; axis++)
-                {
-                    if (raw[axis] < min[axis]) t = Math.Min(t, (min[axis] - from[axis]) / d[axis]);
-                    if (raw[axis] > max[axis]) t = Math.Min(t, (max[axis] - from[axis]) / d[axis]);
-                }
-                tip = (from + d * t).Clamp(min, max);
-            }
-            parked = true;
-        }
+        if (bounds != lastBounds) started = false;
         lastBounds = bounds;
-        return (tip, pose);
+        bool inside = bounds.HasPoint(raw);
+        Vector2 tip = raw;
+        if (!inside)
+        {
+            for (int axis = 0; axis < 2; axis++)
+            {
+                float min = bounds.Position[axis], end = bounds.End[axis];
+                if (raw[axis] < min) tip[axis] = min;
+                else if (raw[axis] >= end) tip[axis] = Math.Max(min, end - 1);
+            }
+        }
+        // Motion along the edge drives the wrist. Moving farther away from
+        // the same edge adds no velocity, and desktop clicks never grip.
+        return (tip, Step(tip, scale, delta, inside && down, inside ? previewLift : null));
     }
 
     public Pose Step(Vector2 pointer, float scale, double delta, bool down, float? previewLift = null)

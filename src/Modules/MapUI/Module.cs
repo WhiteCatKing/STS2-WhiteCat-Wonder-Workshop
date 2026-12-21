@@ -112,7 +112,7 @@ internal sealed class Module : IUiModule
             }
             if (!GodotObject.IsInstanceValid(rig.Root) || rig.Root.GetParent() != map)
                 throw new InvalidOperationException("羽笔节点失去原挂载点");
-            // Only the animated parts lag. The nib stays at viewport mouse position.
+            // Only the animated parts lag. The nib follows the nearest point in the viewport.
             float scale = rect.Size.Y / 1080f;
             bool down = QuillMotion.Pressing(Input.IsMouseButtonPressed(MouseButton.Left),
                 Input.IsMouseButtonPressed(MouseButton.Right));

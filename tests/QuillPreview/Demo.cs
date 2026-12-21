@@ -86,9 +86,12 @@ public partial class Demo : Node2D
             lift = t < 4.1f ? S(1.1f, 1.6f) - S(2.0f, 2.5f) : null;
             pos += size * (new Vector2(.295f, .12f) * S(4.2f, 5.14f) + new Vector2(-.31f, -.41f) * S(5.35f, 6.25f)
                 + new Vector2(.19f, 0) * S(7.28f, 7.81f) + new Vector2(-.175f, .29f) * S(8.12f, 9));
-            // Leave through the top, move across the desktop, then return.
+            // Slide along the top, pass the upper-left corner and come back.
             if (t >= 6.25f && t <= 7.8f)
+            {
                 pos.Y = -.44f * size.Y * (S(6.32f, 6.6f) - S(7.3f, 7.8f));
+                pos.X -= size.X * .34f * (S(6.35f, 6.94f) - S(7.02f, 7.67f));
+            }
             k *= 1 + 1.12f * zoom;
             down = QuillMotion.Pressing(t >= .42f && t < .8f || t >= 6.61f && t < 6.91f,
                 t >= 2.87f && t < 3.44f || t >= 5.08f && t < 5.21f);
