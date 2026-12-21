@@ -67,7 +67,9 @@ internal sealed class Module : IUiModule
             var rect = viewport.GetVisibleRect();
             var mouse = viewport.GetMousePosition();
             var hovered = viewport.GuiGetHoveredControl();
-            if (!rect.HasPoint(mouse) || (hovered != null && hovered != map && !map.IsAncestorOf(hovered)))
+            bool inside = rect.HasPoint(mouse);
+            if (rect.Size.X < 1 || rect.Size.Y < 1 ||
+                (inside && hovered != null && hovered != map && !map.IsAncestorOf(hovered)))
             {
                 Release();
                 return;
@@ -82,6 +84,7 @@ internal sealed class Module : IUiModule
                 Release(resetMotion: false);
             if (owner == null)
             {
+                if (!inside) return;
                 var mode = map.Drawings.GetLocalDrawingMode();
                 if (mode == DrawingMode.Erasing) return;
                 var flat = Flat!.GetValue(manager);
@@ -113,8 +116,8 @@ internal sealed class Module : IUiModule
             float scale = rect.Size.Y / 1080f;
             bool down = QuillMotion.Pressing(Input.IsMouseButtonPressed(MouseButton.Left),
                 Input.IsMouseButtonPressed(MouseButton.Right));
-            var pose = motion.Step(mouse, scale, map.GetProcessDeltaTime(), down);
-            rig.Apply(mouse, scale, pose);
+            var (tip, pose) = motion.Track(rect, mouse, scale, map.GetProcessDeltaTime(), down);
+            rig.Apply(tip, scale, pose);
             rig.Root.Transform = map.GetGlobalTransformWithCanvas().AffineInverse() * rig.Root.Transform;
             rig.Root.Visible = true;
             if (owner == null)

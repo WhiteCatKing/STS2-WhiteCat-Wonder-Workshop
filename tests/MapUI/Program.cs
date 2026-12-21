@@ -76,6 +76,38 @@ foreach (int fps in new[] { 30, 60, 144, 240 })
 }
 Console.WriteLine("Three independent idle tracks OK.");
 
+// Simulate leaving a small window, moving and clicking on another screen,
+// resizing the window while parked, then returning at a different edge.
+foreach (var size in new[] { new Vector2(320, 180), new Vector2(640, 360), new Vector2(1280, 720) })
+foreach (var direction in new[] { Vector2.Up, Vector2.Down, Vector2.Left, Vector2.Right,
+    new Vector2(.25f, -1), new Vector2(-1, .25f), Vector2.One, -Vector2.One })
+{
+    var rect = new Rect2(new Vector2(7, 13), size);
+    var tracked = new QuillMotion();
+    var span = size - Vector2.One;
+    var start = rect.Position + span * .5f;
+    var reference = new QuillMotion();
+    var rest = reference.Step(start, 1, 1d / 60, false);
+    var first = tracked.Track(rect, start, 1, 1d / 60, false);
+    Check(first == (start, rest), "inside");
+    var stopped = tracked.Track(rect, start + direction * span * 3, 1, 1d / 60, true);
+    var edge = rect.Position + span * (.5f * (Vector2.One + direction));
+    Check(stopped.Tip.DistanceTo(edge) < .001f && stopped.Pose == rest, "first crossing");
+    for (int i = 0; i < 80; i++)
+        Check(tracked.Track(rect, new Vector2(-1000, i * 20), 1, .03, i % 2 == 0) == stopped, "outside drift");
+    var small = new Rect2(0, 0, 201, 101);
+    var resized = tracked.Track(small, -size, 1, .04, true);
+    Check(resized.Tip.DistanceTo(new Vector2(100,50) * (Vector2.One + direction)) < .001f, "resize");
+    var back = new Vector2(168.35f, 72);
+    var entry = tracked.Track(small, back, 1, 1d / 60, false);
+    Check(entry == (back, reference.Step(start, 1, 1d / 60, false)), "re-entry adds velocity");
+}
+var outside = new QuillMotion();
+var one = new Rect2(0, 0, 1, 1);
+Check(outside.Track(one, new Vector2(23, -5), 1, .02, true).Tip == Vector2.Zero, "outside on launch");
+Check(outside.Track(one, new Vector2(-42, 1), 1, .02, true).Tip == Vector2.Zero, "tiny window");
+Console.WriteLine("Viewport exit, parking, resize and re-entry OK.");
+
 // Sample a wider range than the live springs allow. Pointer Y=0 is the worst case.
 float clearance = float.PositiveInfinity;
 var end = QuillArm.Sections[^1];

@@ -69,7 +69,9 @@ public partial class Demo : Node2D
     }
     public override void _Process(double delta)
     {
-        var size = GetViewportRect().Size;
+        var bounds = GetViewportRect();
+        var size = bounds.Size;
+        if (size.X < 1 || size.Y < 1) return;
         float k = size.Y / 1080;
         var pos = GetViewport().GetMousePosition();
         float? lift = Input.IsKeyPressed(Key.Space) ? 1 : null;
@@ -84,13 +86,18 @@ public partial class Demo : Node2D
             lift = t < 4.1f ? S(1.1f, 1.6f) - S(2.0f, 2.5f) : null;
             pos += size * (new Vector2(.295f, .12f) * S(4.2f, 5.14f) + new Vector2(-.31f, -.41f) * S(5.35f, 6.25f)
                 + new Vector2(.19f, 0) * S(7.28f, 7.81f) + new Vector2(-.175f, .29f) * S(8.12f, 9));
+            // Leave through the top, move across the desktop, then return.
+            if (t >= 6.25f && t <= 7.8f)
+                pos.Y = -.44f * size.Y * (S(6.32f, 6.6f) - S(7.3f, 7.8f));
             k *= 1 + 1.12f * zoom;
             down = QuillMotion.Pressing(t >= .42f && t < .8f || t >= 6.61f && t < 6.91f,
                 t >= 2.87f && t < 3.44f || t >= 5.08f && t < 5.21f);
             if (capture) delta = 1.0 / 60;
         }
-        rig.Apply(pos, k, motion.Step(pos, k, delta, down, lift));
-        error = Math.Max(error, (rig.Tip - pos).Length());
+        var (tip, pose) = motion.Track(bounds, pos, k, delta, down, lift);
+        rig.Apply(tip, k, pose);
+        if (!bounds.HasPoint(tip)) throw new InvalidOperationException("Nib outside viewport");
+        error = Math.Max(error, (rig.Tip - tip).Length());
         if (!capture && error > .01f) GD.PushWarning($"Max anchor error: {error} px");
         frame++;
         QueueRedraw();
