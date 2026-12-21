@@ -1,6 +1,6 @@
 config_version=5
 [application]
-config/name="羽笔试握 0.10.4   ·   空格抬腕   /   左右键落笔   /   Tab 演示   /   Esc 退出"
+config/name="地图换手 0.11.0   ·   按住中键换橡皮   /   左右键落笔   /   Tab 演示   /   Esc 退出"
 run/main_scene="res://Demo.tscn"
 config/features=PackedStringArray("4.5", "C#")
 [display]

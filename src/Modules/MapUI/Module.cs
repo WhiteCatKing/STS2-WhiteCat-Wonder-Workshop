@@ -17,12 +17,13 @@ internal sealed class Module : IUiModule
     private static readonly FieldInfo? Flat = typeof(NCursorManager).GetField("_overriddenCursorNotTilted", Fields);
     private SceneTree? tree;
     private Action<string>? stop;
-    private QuillRig? rig;
-    private QuillMotion motion = new();
+    private HandPair? rig;
+    private ulong lastTick;
     private NMapScreen? screen;
     private NCursorManager? owner;
     private Image? clear;
-    private Image? originalQuill, originalTilted;
+    private Image? originalFlat, originalTilted;
+    private Vector2 originalHotspot;
 
     public void Attach(Action<string> disable)
     {
@@ -76,34 +77,34 @@ internal sealed class Module : IUiModule
             }
 
             var manager = NGame.Instance!.CursorManager;
-            // Vanilla replaces (or clears) the override when switching tools.
-            // Leave the eraser visible and accept only the game's own quill pair.
-            // A right click can replace the vanilla cursor twice (down and up).
-            // Keep the running finger springs alive across that handoff.
-            if (owner != null && (owner != manager || !OwnsCursor(manager)))
-                Release(resetMotion: false);
+            // Vanilla replaces the cursor on tool changes. Reacquire it without
+            // interrupting the current trip, even when the mouse just left the window.
+            bool changed = owner != null && (owner != manager || !OwnsCursor(manager));
+            if (changed) Release(resetMotion: false);
             if (owner == null)
             {
-                if (!inside) return;
+                if (!inside && !changed) return;
                 var mode = map.Drawings.GetLocalDrawingMode();
-                if (mode == DrawingMode.Erasing) return;
                 var flat = Flat!.GetValue(manager);
                 var tilted = Tilted!.GetValue(manager);
                 if (flat != null || tilted != null)
                 {
-                    const string path = "res://images/packed/common_ui/cursor_quill";
-                    if (mode != DrawingMode.Drawing ||
-                        !ReferenceEquals(flat, PreloadManager.Cache.GetAsset<Image>(path + ".png")) ||
-                        !ReferenceEquals(tilted, PreloadManager.Cache.GetAsset<Image>(path + "_tilted.png")))
+                    bool erase = mode == DrawingMode.Erasing;
+                    string path = erase ? NMapDrawings.erasingCursorPath : NMapDrawings.drawingCursorPath;
+                    string tilt = erase ? NMapDrawings.erasingCursorTiltedPath : NMapDrawings.drawingCursorTiltedPath;
+                    if ((!erase && mode != DrawingMode.Drawing) ||
+                        !ReferenceEquals(flat, PreloadManager.Cache.GetAsset<Image>(path)) ||
+                        !ReferenceEquals(tilted, PreloadManager.Cache.GetAsset<Image>(tilt)))
                         throw new InvalidOperationException("已有自定义地图光标，保留现有效果");
-                    originalQuill = (Image)flat!;
+                    originalHotspot = erase ? NMapDrawings.erasingCursorHotspot : NMapDrawings.drawingCursorHotspot;
+                    originalFlat = (Image)flat!;
                     originalTilted = (Image)tilted!;
                 }
             }
 
             if (rig == null)
             {
-                rig = new QuillRig();
+                rig = new HandPair();
                 screen = map;
                 rig.Root.ZIndex = 100;
                 map.AddChild(rig.Root);
@@ -111,14 +112,16 @@ internal sealed class Module : IUiModule
                 map.VisibilityChanged += OnVisibility;
             }
             if (!GodotObject.IsInstanceValid(rig.Root) || rig.Root.GetParent() != map)
-                throw new InvalidOperationException("羽笔节点失去原挂载点");
-            // Only the animated parts lag. The nib follows the nearest point in the viewport.
-            float scale = rect.Size.Y / 1080f;
+                throw new InvalidOperationException("换手节点失去原挂载点");
             bool down = QuillMotion.Pressing(Input.IsMouseButtonPressed(MouseButton.Left),
                 Input.IsMouseButtonPressed(MouseButton.Right));
-            var (tip, pose) = motion.Track(rect, mouse, scale, map.GetProcessDeltaTime(), down);
-            rig.Apply(tip, scale, pose);
-            rig.Root.Transform = map.GetGlobalTransformWithCanvas().AffineInverse() * rig.Root.Transform;
+            rig.Root.Transform = map.GetGlobalTransformWithCanvas().AffineInverse();
+            // Engine time may be scaled or capped during a slow frame. Keep
+            // the UI handoff on the real clock, independent of simulation time.
+            ulong now = Time.GetTicksUsec();
+            double delta = lastTick == 0 ? 0 : (now - lastTick) / 1_000_000d;
+            lastTick = now;
+            rig.Update(rect, mouse, delta, down, Input.IsMouseButtonPressed(MouseButton.Middle));
             rig.Root.Visible = true;
             if (owner == null)
             {
@@ -144,13 +147,17 @@ internal sealed class Module : IUiModule
         if (GodotObject.IsInstanceValid(rig?.Root)) rig!.Root.Visible = false;
         if (GodotObject.IsInstanceValid(previous) && OwnsCursor(previous))
         {
-            if (originalQuill != null && originalTilted != null &&
+            if (originalFlat != null && originalTilted != null &&
                 GodotObject.IsInstanceValid(screen) && screen!.IsOpen)
-                previous.OverrideCursor(originalTilted, originalQuill, NMapDrawings.drawingCursorHotspot);
+                previous.OverrideCursor(originalTilted, originalFlat, originalHotspot);
             else previous.StopOverridingCursor();
         }
-        originalQuill = originalTilted = null;
-        if (resetMotion) motion = new();
+        originalFlat = originalTilted = null;
+        if (resetMotion)
+        {
+            lastTick = 0;
+            rig?.Reset();
+        }
     }
 
     private void Detach()

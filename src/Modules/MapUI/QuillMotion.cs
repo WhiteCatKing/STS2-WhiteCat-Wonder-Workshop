@@ -6,7 +6,7 @@ namespace OppressiveCombatUI.Modules.MapUI;
 // Angles are absolute deltas from the v6 pose, in screen coordinates.
 internal readonly record struct Pose(float Pen, float Hand, float Arm, float Pressure, Vector4 Fingers);
 
-internal sealed class QuillMotion
+internal sealed class QuillMotion(bool mirrored = false)
 {
     private struct Spring
     {
@@ -67,6 +67,7 @@ internal sealed class QuillMotion
         }
         speed = speed.Lerp((travel / dt).LimitLength(3200), 1 - MathF.Exp(-25 * dt));
         Vector2 v = speed / (1050 + speed.Length());
+        if (mirrored) v.X = -v.X;
         float moving = Mathf.SmoothStep(12, 380, speed.Length());
         float target = previewLift ?? (down ? 0 : moving);
         float raised = lift.Follow(target, 18, dt);

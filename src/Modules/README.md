@@ -7,7 +7,7 @@
 | BossHealthBar | Boss 和精英分段血条、状态图标、血量和流动金框 | [说明](BossHealthBar/README.md) · [入口](BossHealthBar/Module.cs) | v0.8.0 |
 | MonsterHitSound | 敌方伤害跳字音效 | [说明](MonsterHitSound/README.md) · [入口](MonsterHitSound/Module.cs) | v0.8.0 |
 | RelicGrid | 本机遗物整理、分支拖动、吸附和收放 | [说明](RelicGrid/README.md) · [入口](RelicGrid/Module.cs) | v0.9.1 |
-| MapUI | 地图羽毛笔、出窗沿边跟随、双指轻捏、后三指独立待机与动态笔影 | [说明](MapUI/README.md) · [入口](MapUI/Module.cs) | v0.10.4 |
+| MapUI | 地图右手羽笔、左手橡皮、中键半秒换手、可逆动画与出窗沿边跟随 | [说明](MapUI/README.md) · [入口](MapUI/Module.cs) | v0.11.0 |
 
 ## 目录约定
 

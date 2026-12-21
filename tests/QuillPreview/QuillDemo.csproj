@@ -5,7 +5,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/Modules/MapUI/Quill*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../../src/Modules/MapUI/Quill*.cs;../../src/Modules/MapUI/Hand*.cs;../../src/Modules/MapUI/Eraser*.cs" Link="%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../assets/runtime/images/MapUI/*.png">
       <LogicalName>assets/images/MapUI/%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
