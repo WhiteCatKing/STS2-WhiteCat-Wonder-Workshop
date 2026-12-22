@@ -27,7 +27,8 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
     };
     private readonly Button stars = new()
     {
-        Name = "OCU_StarSwitch", Size = new(160, 36), ZIndex = 5, Visible = false,
+        Name = "OCU_StarSwitch", Size = new(Track + 2 * Inset, 40), ZIndex = 5, Visible = false,
+        Text = "星空笔刷是否开启", Alignment = HorizontalAlignment.Left, ToggleMode = true,
         FocusMode = Control.FocusModeEnum.None, MouseFilter = Control.MouseFilterEnum.Stop
     };
     private readonly BrushPreview preview = new();
@@ -55,17 +56,22 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
         bar.AddChild(stars);
         stars.AddThemeFontOverride("font", map.GetNode<Control>("MapLegend/Header").GetThemeFont("font"));
         stars.AddThemeFontSizeOverride("font_size", 21);
-        foreach (var state in new[] { "normal", "hover", "pressed" })
+        foreach (var state in new[] { "normal", "hover", "pressed", "hover_pressed" })
         {
+            bool hot = state is "hover" or "hover_pressed";
+            stars.AddThemeColorOverride(state == "normal" ? "font_color" : $"font_{state}_color",
+                new Color(hot ? "ffe5a8" : "efe2c3"));
             var style = new StyleBoxFlat
             {
-                BgColor = new Color(state == "normal" ? "10141cf5" : "283649"),
-                BorderColor = new Color(state == "normal" ? "96866a" : "ffda83")
+                ContentMarginLeft = 17, ContentMarginRight = 50,
+                BgColor = new Color(hot ? "283649" : "10141cf5"),
+                BorderColor = new Color(hot ? "ffda83" : "96866a")
             };
             style.SetBorderWidthAll(2);
             style.SetCornerRadiusAll(7);
             stars.AddThemeStyleboxOverride(state, style);
         }
+        stars.Draw += DrawCheckbox;
         stars.Pressed += SwitchStars;
         preview.Mount(bar);
         hit.Draw += DrawIcon;
@@ -115,17 +121,26 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
         {
             if (!map.IsOpen || map.IsTraveling || !ActiveScreenContext.Instance.IsCurrent(map) ||
                 brush.ScreenMaterial == null || !slider.Visible) return;
-            brush.StarsEnabled = !brush.StarsEnabled;
-            UpdateSwitch();
+            brush.StarsEnabled = stars.ButtonPressed;
             SfxCmd.Play("event:/sfx/ui/clicks/ui_click");
         }
         catch (Exception error) { fail(error); }
     }
 
-    private void UpdateSwitch()
+    private void DrawCheckbox()
     {
-        stars.Text = brush.StarsEnabled ? "星空笔刷 √" : "星空笔刷 X";
-        stars.AddThemeColorOverride("font_color", new Color(brush.StarsEnabled ? "ffda83" : "efe2c3"));
+        try
+        {
+            var center = new Vector2(stars.Size.X - 28, stars.Size.Y * .5f);
+            var box = new Rect2(center - Vector2.One * 11, Vector2.One * 22);
+            var gold = new Color("ffda83");
+            stars.DrawRect(box, new Color("090e19"));
+            stars.DrawRect(box, stars.ButtonPressed || stars.IsHovered() ? gold : new Color("c4b48f"), false, 2);
+            if (stars.ButtonPressed)
+                stars.DrawPolyline([center + new Vector2(-7, 0), center + new Vector2(-2, 5),
+                    center + new Vector2(7, -6)], gold, 3, true);
+        }
+        catch (Exception error) { fail(error); }
     }
 
     private void Enter()
@@ -175,7 +190,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
                 return;
             }
             if (slider.Visible) { Close(); return; }
-            UpdateSwitch();
+            stars.SetPressedNoSignal(brush.StarsEnabled);
             RemoveTip();
             brush.PreviewVisible = true;
             slider.Show();
@@ -285,6 +300,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
         }
         if (IsInstanceValid(stars))
         {
+            stars.Draw -= DrawCheckbox;
             stars.Pressed -= SwitchStars;
             stars.QueueFree();
         }

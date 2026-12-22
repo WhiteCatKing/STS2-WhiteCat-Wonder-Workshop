@@ -32,7 +32,9 @@ internal sealed class BrushPreview : IDisposable
     };
     private readonly Polygon2D profile = new();
 
-    private float width;
+    private sealed record PenStyle(float Width, Color Color, Texture2D? Texture, Material? Material);
+    private PenStyle? native;
+    private float skyWidth;
     private ShaderMaterial? currentMaterial;
 
     public void Mount(Control parent)
@@ -60,50 +62,45 @@ internal sealed class BrushPreview : IDisposable
         Vector2 anchor, Rect2 slider, float factor)
     {
         bool stars = material != null;
+        if (native == null)
+        {
+            // Measure both pens once per opening. Changing the active pen
+            // only changes the disc, never the backing plate or its anchor.
+            var basePen = pen.Instantiate<Line2D>();
+            try { skyWidth = basePen.Width * BrushPresentation.SolidWidth; }
+            finally { basePen.Free(); }
+
+            var player = LocalContext.GetMe(RunManager.Instance.DebugOnlyGetState()!);
+            var factory = AccessTools.DeclaredMethod(typeof(NMapDrawings), "CreateLineForPlayer");
+            var sample = (Line2D)factory.Invoke(drawings, [player, false])!;
+            try { native = new(sample.Width, sample.DefaultColor, sample.Texture, sample.Material); }
+            finally { sample.Free(); }
+
+            float maxWidth = Math.Max(skyWidth, native.Width);
+            badge.Size = Vector2.One * (2 * Math.Max(32, maxWidth * WidthScale.At(1) + 8));
+            badge.QueueRedraw();
+        }
         if (!badge.Visible || currentMaterial != material)
         {
-            Hide();
-            // Obtain a detached pen from the same factory as the game, including
-            // any active character colour/skin. It never enters DrawViewport.
-            Line2D sample;
-            if (stars) sample = pen.Instantiate<Line2D>();
-            else
+            profile.Color = stars ? Colors.White : native.Color;
+            profile.Texture = stars ? null : native.Texture;
+            profile.Material = stars ? null : native.Material;
+            if (profile.Texture is { } texture)
             {
-                var player = LocalContext.GetMe(RunManager.Instance.DebugOnlyGetState()!);
-                var factory = AccessTools.DeclaredMethod(typeof(NMapDrawings), "CreateLineForPlayer");
-                sample = (Line2D)factory.Invoke(drawings, [player, false])!;
+                var size = texture.GetSize();
+                var uv = new Vector2[profile.Polygon.Length];
+                uv[0] = size * .5f;
+                Array.Fill(uv, new Vector2(size.X * .5f, size.Y), 1, uv.Length - 1);
+                profile.UV = uv;
             }
-            try
-            {
-                width = sample.Width * (stars ? BrushPresentation.SolidWidth : 1);
-                profile.Color = stars ? Colors.White : sample.DefaultColor;
-                profile.Texture = stars ? null : sample.Texture;
-                profile.Material = stars ? null : sample.Material;
-                if (profile.Texture is { } texture)
-                {
-                    var size = texture.GetSize();
-                    var uv = new Vector2[profile.Polygon.Length];
-                    uv[0] = size * .5f;
-                    Array.Fill(uv, new Vector2(size.X * .5f, size.Y), 1, uv.Length - 1);
-                    profile.UV = uv;
-                }
-                else profile.UV = [];
-            }
-            finally { sample.Free(); }
+            else profile.UV = [];
             disc.Material = currentMaterial = material;
             swatch.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
         }
         float scale = drawings.GetGlobalTransformWithCanvas().X.Length() /
             badge.GetGlobalTransformWithCanvas().X.Length();
-        float diameter = width * 2 * scale * factor;
-        // Reserve the largest possible stroke at full zoom when opening.
-        // Neither the frame nor its centre follows the slider.
-        float radius = Math.Max(32, width * WidthScale.At(1) + 8);
-        if (badge.Size.X != 2 * radius)
-        {
-            badge.Size = Vector2.One * (2 * radius);
-            badge.QueueRedraw();
-        }
+        float diameter = (stars ? skyWidth : native.Width) * 2 * scale * factor;
+        float radius = badge.Size.X * .5f;
         // Large skin brushes need a separate space to the right of the track.
         float gap = anchor.Y - slider.End.Y;
         float x = Mathf.Lerp(anchor.X + 14, slider.End.X + 8,
@@ -133,6 +130,7 @@ internal sealed class BrushPreview : IDisposable
             profile.Texture = null;
             profile.Material = null;
         }
+        native = null;
         currentMaterial = null;
         if (IsInstanceValid(badge)) badge.Hide();
         if (IsInstanceValid(disc)) disc.Material = null;
