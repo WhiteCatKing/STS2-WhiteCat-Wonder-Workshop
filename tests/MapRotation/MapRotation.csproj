@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GameDir Condition="'$(GameDir)' == ''">$(STS2_GAME_DIR)</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">D:\steam\steamapps\common\Slay the Spire 2</GameDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Modules/MapRotation/MapTurn.cs" Link="MapTurn.cs" />
+    <Compile Include="../../src/Modules/MapRotation/Preference.cs" Link="Preference.cs" />
+    <Reference Include="GodotSharp" HintPath="$(GameDir)\data_sts2_windows_x86_64\GodotSharp.dll" />
+  </ItemGroup>
+</Project>

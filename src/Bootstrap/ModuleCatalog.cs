@@ -11,5 +11,6 @@ internal static class ModuleCatalog
         ("MonsterHitSound", () => new Modules.MonsterHitSound.Module()),
         ("RelicGrid", () => new Modules.RelicGrid.Module()),
         ("MapUI", () => new Modules.MapUI.Module()),
+        ("MapRotation", () => new Modules.MapRotation.Module()),
     ];
 }

@@ -8,6 +8,7 @@
 | MonsterHitSound | 敌方伤害跳字音效 | [说明](MonsterHitSound/README.md) · [入口](MonsterHitSound/Module.cs) | v0.8.0 |
 | RelicGrid | 本机遗物整理、分支拖动、吸附和收放 | [说明](RelicGrid/README.md) · [入口](RelicGrid/Module.cs) | v0.9.1 |
 | MapUI | 地图右手羽笔与常转齿轮、左手橡皮、中键 0.2 秒换手、可逆动画与出窗沿边跟随 | [说明](MapUI/README.md) · [入口](MapUI/Module.cs) | v0.11.4 |
+| MapRotation | 地图横竖切换、图例按钮、拖动回弹和方向偏好 | [说明](MapRotation/README.md) · [入口](MapRotation/Module.cs) | v0.12.0 |
 
 ## 目录约定
 
