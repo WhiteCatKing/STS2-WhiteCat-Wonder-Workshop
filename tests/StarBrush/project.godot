@@ -1,0 +1,8 @@
+config_version=5
+[application]
+config/name="StarBrush"
+run/main_scene="res://MaskTest.tscn"
+[dotnet]
+project/assembly_name="StarBrush"
+[rendering]
+renderer/rendering_method="gl_compatibility"

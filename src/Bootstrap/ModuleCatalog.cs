@@ -12,5 +12,6 @@ internal static class ModuleCatalog
         ("RelicGrid", () => new Modules.RelicGrid.Module()),
         ("MapUI", () => new Modules.MapUI.Module()),
         ("MapRotation", () => new Modules.MapRotation.Module()),
+        ("StarBrush", () => new Modules.StarBrush.Module()),
     ];
 }
