@@ -9,7 +9,7 @@
 | RelicGrid | 本机遗物整理、分支拖动、吸附和收放 | [说明](RelicGrid/README.md) · [入口](RelicGrid/Module.cs) | v0.9.1 |
 | MapUI | 地图右手羽笔与常转齿轮、左手橡皮、中键 0.2 秒换手、可逆动画与出窗沿边跟随 | [说明](MapUI/README.md) · [入口](MapUI/Module.cs) | v0.11.4 |
 | MapRotation | 地图横竖切换、视距标尺、拖动回弹和本机偏好 | [说明](MapRotation/README.md) · [入口](MapRotation/Module.cs) | v0.13.0 |
-| StarBrush | 本机地图笔迹共用屏幕星空，沿用原版擦除和可见性 | [说明](StarBrush/README.md) · [入口](StarBrush/Module.cs) | v0.14.1 |
+| StarBrush | 按屏幕位置显示星空，按地图笔迹控制可见范围，沿用原版擦除 | [说明](StarBrush/README.md) · [入口](StarBrush/Module.cs) | v0.14.2 |
 
 ## 目录约定
 

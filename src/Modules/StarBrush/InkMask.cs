@@ -13,22 +13,20 @@ internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene p
     private readonly uint originalLayer = source.VisibilityLayer;
     private readonly TextureRect mask = new()
     {
-        Name = "OCU_StarMask", ClipChildren = CanvasItem.ClipChildrenMode.Only,
+        Name = "OCU_StarMask",
         MouseFilter = Control.MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize
     };
-    private readonly Sprite2D field = new() { Centered = false };
     private bool ownsLayer;
 
-    public void Mount(Texture2D sky)
+    public void Mount(ShaderMaterial material)
     {
         if (originalLayer == 0 || parent.HasNode(mask.Name.ToString()))
             throw new InvalidOperationException("绘图显示层已被占用");
         mask.Texture = coverage.Mount(mask);
-        field.Texture = sky;
-        mask.AddChild(field);
+        mask.Material = material;
         parent.AddChild(mask);
         parent.MoveChild(mask, source.GetIndex() + 1);
-        mask.VisibilityLayer = field.VisibilityLayer = originalLayer;
+        mask.VisibilityLayer = originalLayer;
         source.VisibilityLayer = 0;
         ownsLayer = true;
     }
@@ -37,14 +35,14 @@ internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene p
     {
         if (!IsInstanceValid(source) || !IsInstanceValid(ink) || !IsInstanceValid(parent) ||
             !parent.IsInsideTree() || parent.GetParent() != drawings) return false;
-        if (!IsInstanceValid(mask) || !IsInstanceValid(field) || field.GetParent() != mask ||
+        if (!IsInstanceValid(mask) || mask.Material == null ||
             mask.GetParent() != parent || source.GetParent() != parent || ink.GetParent() != parent ||
             source.VisibilityLayer != 0)
             throw new InvalidOperationException("绘图输出层发生变化，已让出显示");
         return source.IsVisibleInTree() && ink.GetChildCount() > 0;
     }
 
-    public void Align(Transform2D toScreen)
+    public void Align()
     {
         coverage.Update();
         mask.ZIndex = source.ZIndex;
@@ -57,9 +55,6 @@ internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene p
         mask.StretchMode = source.StretchMode;
         mask.FlipH = source.FlipH;
         mask.FlipV = source.FlipV;
-        // Only the aperture moves with the map. Sample the same viewport pixel
-        // under every stroke even while the map is turning or changing scale.
-        field.Transform = mask.GetGlobalTransformWithCanvas().AffineInverse() * toScreen;
     }
 
     public void Dispose()
@@ -69,6 +64,5 @@ internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene p
         ownsLayer = false;
         coverage.Dispose();
         if (IsInstanceValid(mask)) { mask.Hide(); mask.QueueFree(); }
-        if (IsInstanceValid(field) && field.GetParent() != mask) field.QueueFree();
     }
 }

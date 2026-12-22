@@ -5,10 +5,10 @@ namespace OppressiveCombatUI.Modules.StarBrush;
 // The chromatic field can drift slowly while the high frequencies blink separately.
 internal static class SkyLayers
 {
-    internal static (ImageTexture, ImageTexture) Separate(ImageTexture source)
+    internal static (ImageTexture, ImageTexture) Separate(Image image)
     {
-        using var image = source.GetImage();
-        image.ClearMipmaps();
+        // Split the decoded PNG before generating mipmaps or uploading it.
+        // D3D12 readback of the mipmapped RGB texture corrupts its upper rows.
         image.Convert(Image.Format.Rgb8);
         int width = image.GetWidth(), height = image.GetHeight();
         var pixels = image.GetData();

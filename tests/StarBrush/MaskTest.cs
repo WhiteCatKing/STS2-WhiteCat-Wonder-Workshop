@@ -58,21 +58,38 @@ public partial class MaskTest : Node
         glitter.AddChild(new Sprite2D());
         player.AddChild(source);
         using var mask = new InkMask(source, ink, pen, rubber);
-        mask.Mount(sky.GetTexture());
+        using var material = ScreenInk.Create(sky.GetTexture());
+        mask.Mount(material);
+        const VisualShader.Type fragment = VisualShader.Type.Fragment;
+        var graph = (VisualShader)material.Shader;
+        Check(graph.GetNode(fragment, 2) is VisualShaderNodeInput { InputName: "screen_uv" }
+            && graph.GetNode(fragment, 3) is VisualShaderNodeTexture stars && stars.Texture == sky.GetTexture()
+            && graph.IsNodeConnection(fragment, 2, 0, 3, 0)
+            && graph.IsNodeConnection(fragment, 3, 0, 0, 0), "screen-space colour");
+        Check(graph.GetNode(fragment, 4) is VisualShaderNodeTexture
+                { Source: VisualShaderNodeTexture.SourceEnum.Source2DTexture }
+            && graph.IsNodeConnection(fragment, 4, 0, 5, 0)
+            && graph.IsNodeConnection(fragment, 5, 3, 6, 0)
+            && graph.GetNode(fragment, 6) is VisualShaderNodeFloatOp
+                { Operator: VisualShaderNodeFloatOp.OperatorEnum.Mul } opacity
+            && Mathf.IsEqualApprox(opacity.GetInputPortDefaultValue(1).AsSingle(), 255f / 254f)
+            && graph.IsNodeConnection(fragment, 6, 0, 7, 0)
+            && graph.GetNode(fragment, 7) is VisualShaderNodeClamp
+            && graph.IsNodeConnection(fragment, 7, 0, 0, 1), "paper-space alpha");
         var aperture = player.GetNode<TextureRect>("OCU_StarMask");
-        var field = aperture.GetChildren().OfType<Sprite2D>().Single();
+        Check(aperture.Material == material, "material");
         var surface = aperture.GetNode<SubViewport>("OCU_StrokeCoverage");
-        mask.Align(Transform2D.Identity);
+        mask.Align();
         var clean = surface.GetChild<Line2D>(0);
         Check(clean.Width == 4 && clean.Material == null && clean.DefaultColor == Colors.White, "skin removed");
         Check(clean.Points.SequenceEqual(styled.Points), "points");
         styled.AddPoint(new(34, 91));
-        mask.Align(Transform2D.Identity);
+        mask.Align();
         Check(clean.Points.SequenceEqual(styled.Points), "live stroke");
         var erase = rubber.Instantiate<Line2D>();
         ink.AddChild(erase);
         ink.AddChild(pen.Instantiate<Line2D>());
-        mask.Align(Transform2D.Identity);
+        mask.Align();
         Check(surface.GetChildCount() == 3 && surface.GetChild<Line2D>(1).Width == 18 &&
             surface.GetChild<Line2D>(2).Width == 4, "erase then redraw");
         Check(styled.Width == 10 && styled.DefaultColor == Colors.Orange && styled.Material != null &&
@@ -90,13 +107,11 @@ public partial class MaskTest : Node
                 paper.Position = new Vector2(305 - 9 * i, -473 + i);
                 paper.RotationDegrees = i;
                 paper.Scale = Vector2.One * zoom;
-                mask.Align(Transform2D.Identity);
+                mask.Align();
                 var a = aperture.GetGlobalTransformWithCanvas();
                 var s = source.GetGlobalTransformWithCanvas();
-                var f = field.GetGlobalTransformWithCanvas();
                 Check((a * source.Size).DistanceTo(s * source.Size) < .01f, "paper alignment");
-                Check(f.Origin.Length() < .01f && (f * (Vector2)size).DistanceTo(size) < .01f &&
-                    Math.Abs(f.Rotation) < .0001f, "screen alignment");
+                Check(aperture.Material == material, "shared field");
             }
         }
         source.Visible = false;
@@ -110,7 +125,7 @@ public partial class MaskTest : Node
         source.Reparent(other);
         source.Visible = true;
         using var second = new InkMask(source, ink, pen, rubber);
-        second.Mount(sky.GetTexture());
+        second.Mount(material);
         source.VisibilityLayer = 3;
         bool conflict = false;
         try { second.StillNeeded(paper); }

@@ -15,6 +15,7 @@ internal sealed class Module : IUiModule
     private NMapScreen? screen;
     private SubViewport? sky;
     private StarOcean? ocean;
+    private ShaderMaterial? material;
     private readonly List<InkMask> masks = [];
 
     public void Attach(Action<string> disable)
@@ -26,16 +27,16 @@ internal sealed class Module : IUiModule
         }).CallDeferred();
     }
 
-    private static ImageTexture Read(string id)
+    private static Image Read(string id)
     {
         using var file = typeof(Module).Assembly.GetManifestResourceStream($"assets/images/StarBrush/{id}.png")
             ?? throw new InvalidDataException($"缺少星空素材 {id}");
-        using var image = new Image();
+        var image = new Image();
         var bytes = new byte[file.Length];
         file.ReadExactly(bytes);
-        if (image.LoadPngFromBuffer(bytes) != Error.Ok) throw new InvalidDataException(id);
-        image.GenerateMipmaps();
-        return ImageTexture.CreateFromImage(image);
+        if (image.LoadPngFromBuffer(bytes) == Error.Ok) return image;
+        image.Dispose();
+        throw new InvalidDataException(id);
     }
 
     private void Render()
@@ -60,8 +61,9 @@ internal sealed class Module : IUiModule
                 return;
             }
 
-            var bounds = map.GetViewport().GetVisibleRect();
-            var size = (Vector2I)bounds.Size;
+            // Match the rendered viewport pixels, not the game's logical UI units.
+            var viewport = map.GetViewport();
+            var size = (Vector2I)(viewport.GetVisibleRect().Size * viewport.GetStretchTransform().Scale).Round();
             if (size.X < 2 || size.Y < 2) return;
             if (sky == null)
             {
@@ -69,12 +71,13 @@ internal sealed class Module : IUiModule
                 sky = new SubViewport
                 {
                     Name = "OCU_StarTide", Disable3D = true, Size = size, GuiDisableInput = true,
+                    // Additive layers need zero RGB, regardless of the game's default clear colour.
+                    TransparentBg = true,
                     RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
                 };
                 map.AddChild(sky);
-                sky.AddChild(new ColorRect { Color = Colors.Black, MouseFilter = Control.MouseFilterEnum.Ignore,
-                    AnchorsPreset = (int)Control.LayoutPreset.FullRect });
                 ocean = new StarOcean(sky, Read, Fail);
+                material = ScreenInk.Create(sky.GetTexture());
             }
             if (sky.GetParent() != map) throw new InvalidOperationException("星空视口已被移动");
             if (sky.Size != size) sky.Size = size;
@@ -99,14 +102,13 @@ internal sealed class Module : IUiModule
                 if (pen == null || rubber == null) throw new InvalidOperationException("无法读取原版画笔或橡皮场景");
                 var mask = new InkMask(source, ink, pen, rubber);
                 masks.Add(mask);
-                mask.Mount(sky.GetTexture());
+                mask.Mount(material!);
             }
 
             SetRunning(sky, masks.Count != 0);
             if (masks.Count == 0) return;
             ocean!.Animate(size, Time.GetTicksUsec() / 1_000_000.0);
-            var toScreen = new Transform2D(0, bounds.Size / (Vector2)size, 0, bounds.Position);
-            foreach (var mask in masks) mask.Align(toScreen);
+            foreach (var mask in masks) mask.Align();
         }
         catch (Exception error) { Fail(error); }
     }
@@ -140,6 +142,8 @@ internal sealed class Module : IUiModule
     private void Release()
     {
         ClearMasks();
+        material?.Dispose();
+        material = null;
         ocean?.Dispose();
         if (IsInstanceValid(sky)) sky!.QueueFree();
         ocean = null;

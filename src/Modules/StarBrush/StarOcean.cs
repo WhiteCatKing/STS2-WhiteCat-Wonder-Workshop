@@ -19,13 +19,19 @@ internal sealed class StarOcean : IDisposable
     V viewport;
     float phase;
     readonly Action<Exception> fail;
-    public StarOcean(Node parent, Func<string, ImageTexture> load, Action<Exception> fail)
+    public StarOcean(Node parent, Func<string, Image> load, Action<Exception> fail)
     {
         this.fail = fail;
         using var artwork = load("Sky");
         (chroma, sparks) = SkyLayers.Separate(artwork);
-        current = load("Current"); veil = load("Veil");
-        dust = load("Dust"); far = load("Far"); lucent = load("Lucent");
+        ImageTexture Upload(string id)
+        {
+            using var image = load(id);
+            image.GenerateMipmaps();
+            return ImageTexture.CreateFromImage(image);
+        }
+        current = Upload("Current"); veil = Upload("Veil");
+        dust = Upload("Dust"); far = Upload("Far"); lucent = Upload("Lucent");
         layer = new Node2D
         {
             Name = "StarOcean",
