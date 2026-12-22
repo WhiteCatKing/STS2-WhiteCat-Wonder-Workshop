@@ -1,5 +1,6 @@
 using Godot;
 using HarmonyLib;
+using OppressiveCombatUI.Core;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Runs;
@@ -74,10 +75,10 @@ internal sealed class BrushPreview : IDisposable
             }
             try
             {
-                width = sample.Width;
+                width = sample.Width * (stars ? BrushPresentation.SolidWidth : 1);
                 profile.Color = stars ? Colors.White : sample.DefaultColor;
-                profile.Texture = sample.Texture;
-                profile.Material = sample.Material;
+                profile.Texture = stars ? null : sample.Texture;
+                profile.Material = stars ? null : sample.Material;
                 if (profile.Texture is { } texture)
                 {
                     var size = texture.GetSize();
@@ -95,14 +96,15 @@ internal sealed class BrushPreview : IDisposable
         float scale = drawings.GetGlobalTransformWithCanvas().X.Length() /
             badge.GetGlobalTransformWithCanvas().X.Length();
         float diameter = width * 2 * scale * factor;
-        var radius = Math.Max(25, diameter * .5f + 8);
+        // Reserve the largest possible stroke at full zoom when opening.
+        // Neither the frame nor its centre follows the slider.
+        float radius = Math.Max(32, width * WidthScale.At(1) + 8);
         if (badge.Size.X != 2 * radius)
         {
             badge.Size = Vector2.One * (2 * radius);
             badge.QueueRedraw();
         }
-        // A thick skin pen can outgrow the gap below the slider. Keep the
-        // track fixed under the cursor and move only the preview clear of it.
+        // Large skin brushes need a separate space to the right of the track.
         float gap = anchor.Y - slider.End.Y;
         float x = Mathf.Lerp(anchor.X + 14, slider.End.X + 8,
             Mathf.SmoothStep(gap - 11, gap - 1, radius));

@@ -23,7 +23,12 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
     private readonly Control slider = new()
     {
         Name = "OCU_WidthSlider", MouseFilter = Control.MouseFilterEnum.Stop,
-        Size = new(Track + 2 * Inset, 54), Visible = false, ZIndex = 201
+        Size = new(Track + 2 * Inset, 54), Visible = false, ZIndex = 5
+    };
+    private readonly Button stars = new()
+    {
+        Name = "OCU_StarSwitch", Size = new(160, 36), ZIndex = 5, Visible = false,
+        FocusMode = Control.FocusModeEnum.None, MouseFilter = Control.MouseFilterEnum.Stop
     };
     private readonly BrushPreview preview = new();
     private HBoxContainer? row;
@@ -47,6 +52,21 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
         bar.Size = new(expandedWidth, bar.Size.Y);
         row.AddChild(hit);
         bar.AddChild(slider);
+        bar.AddChild(stars);
+        stars.AddThemeFontOverride("font", map.GetNode<Control>("MapLegend/Header").GetThemeFont("font"));
+        stars.AddThemeFontSizeOverride("font_size", 21);
+        foreach (var state in new[] { "normal", "hover", "pressed" })
+        {
+            var style = new StyleBoxFlat
+            {
+                BgColor = new Color(state == "normal" ? "10141cf5" : "283649"),
+                BorderColor = new Color(state == "normal" ? "96866a" : "ffda83")
+            };
+            style.SetBorderWidthAll(2);
+            style.SetCornerRadiusAll(7);
+            stars.AddThemeStyleboxOverride(state, style);
+        }
+        stars.Pressed += SwitchStars;
         preview.Mount(bar);
         hit.Draw += DrawIcon;
         hit.MouseEntered += Enter;
@@ -61,12 +81,12 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
     {
         static bool Inside(Control control, Vector2 p) => control.IsVisibleInTree() &&
             new Rect2(Vector2.Zero, control.Size).HasPoint(control.GetGlobalTransformWithCanvas().AffineInverse() * p);
-        return Inside(hit, point) || Inside(slider, point);
+        return Inside(hit, point) || Inside(slider, point) || Inside(stars, point);
     }
 
     public void Update()
     {
-        if (!IsInstanceValid(hit) || !IsInstanceValid(slider) || !IsInstanceValid(row) ||
+        if (!IsInstanceValid(stars) || stars.GetParent() != bar || !IsInstanceValid(hit) || !IsInstanceValid(slider) || !IsInstanceValid(row) ||
             hit.GetParent() != row || row!.GetParent() != bar || slider.GetParent() != bar ||
             row.GetChildCount() != 4 || !Mathf.IsEqualApprox(bar.Size.X, expandedWidth))
             throw new InvalidOperationException("笔刷粗细控件布局发生冲突");
@@ -78,13 +98,34 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
         }
         var center = row.Position + hit.Position + hit.Size * .5f;
         slider.Position = new(center.X - slider.Size.X * .5f, -slider.Size.Y - 9);
+        stars.Position = new(center.X - stars.Size.X / 2, slider.Position.Y - stars.Size.Y - 6);
+        stars.Visible = brush.ScreenMaterial != null;
         if (!dragging && Input.IsMouseButtonPressed(MouseButton.Left) && !Hit(map.GetViewport().GetMousePosition()))
         {
             Close();
             return;
         }
-        preview.Show(map.Drawings, pen, brush.ScreenMaterial,
+        preview.Show(map.Drawings, pen, brush.ActiveMaterial,
             center + new Vector2(hit.Size.X / 2, 0), slider.GetRect(), Factor);
+    }
+
+    private void SwitchStars()
+    {
+        try
+        {
+            if (!map.IsOpen || map.IsTraveling || !ActiveScreenContext.Instance.IsCurrent(map) ||
+                brush.ScreenMaterial == null || !slider.Visible) return;
+            brush.StarsEnabled = !brush.StarsEnabled;
+            UpdateSwitch();
+            SfxCmd.Play("event:/sfx/ui/clicks/ui_click");
+        }
+        catch (Exception error) { fail(error); }
+    }
+
+    private void UpdateSwitch()
+    {
+        stars.Text = brush.StarsEnabled ? "星空笔刷 √" : "星空笔刷 X";
+        stars.AddThemeColorOverride("font_color", new Color(brush.StarsEnabled ? "ffda83" : "efe2c3"));
     }
 
     private void Enter()
@@ -99,7 +140,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
             object tip = default(HoverTip);
             typeof(HoverTip).GetProperty(nameof(HoverTip.Title))!.SetValue(tip, "笔刷粗细");
             typeof(HoverTip).GetProperty(nameof(HoverTip.Description))!.SetValue(tip,
-                "点击展开，向左拖细，向右拖粗。再次点击收起。");
+                "左键展开或收起，左细右粗。右键恢复默认粗细。");
             NHoverTipSet.CreateAndShow(hit, (IHoverTip)tip)?.SetGlobalPosition(bar.GlobalPosition + new Vector2(10, -132));
             tipShown = true;
         }
@@ -122,11 +163,19 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
     {
         try
         {
-            if (input is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } ||
+            if (input is not InputEventMouseButton { Pressed: true } press ||
+                press.ButtonIndex is not (MouseButton.Left or MouseButton.Right) ||
                 !map.IsOpen || map.IsTraveling || !ActiveScreenContext.Instance.IsCurrent(map)) return;
             hit.AcceptEvent();
             SfxCmd.Play("event:/sfx/ui/clicks/ui_click");
+            if (press.ButtonIndex == MouseButton.Right)
+            {
+                dragging = false;
+                SetWidth(Inset + Track * .25f);
+                return;
+            }
             if (slider.Visible) { Close(); return; }
+            UpdateSwitch();
             RemoveTip();
             brush.PreviewVisible = true;
             slider.Show();
@@ -214,6 +263,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
         if (!brush.PreviewVisible && !dragging) return;
         dragging = brush.PreviewVisible = false;
         if (IsInstanceValid(slider)) slider.Hide();
+        if (IsInstanceValid(stars)) stars.Hide();
         if (IsInstanceValid(hit)) hit.QueueRedraw();
         preview.Hide();
     }
@@ -232,6 +282,11 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
         {
             slider.GuiInput -= OnSlider;
             slider.Draw -= DrawSlider;
+        }
+        if (IsInstanceValid(stars))
+        {
+            stars.Pressed -= SwitchStars;
+            stars.QueueFree();
         }
         preview.Dispose();
         if (IsInstanceValid(hit)) { hit.Hide(); hit.QueueFree(); }

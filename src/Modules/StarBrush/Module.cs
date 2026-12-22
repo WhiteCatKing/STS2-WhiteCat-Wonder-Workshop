@@ -16,6 +16,7 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
     private SubViewport? sky;
     private StarOcean? ocean;
     private ShaderMaterial? material;
+    private readonly DrawingOwners owners = new();
     private readonly List<InkMask> masks = [];
 
     public void Attach(Action<string> disable)
@@ -47,8 +48,10 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
             var run = NRun.Instance;
             var map = IsInstanceValid(run) && run!.IsNodeReady() ? run.GlobalUi?.MapScreen : null;
             if (!IsInstanceValid(map) || !map!.IsInsideTree() || !map.IsNodeReady()) map = null;
-            if (screen != null && (map != screen || !IsInstanceValid(sky))) Release();
-            if (map == null) return;
+            if (screen != null && (map != screen || (sky != null && !IsInstanceValid(sky)))) Release();
+            if (map == null || !IsInstanceValid(map.Drawings)) return;
+            screen = map;
+            owners.Update(map.Drawings, brush.StarsEnabled);
 
             if (!map.IsOpen || !map.IsVisibleInTree() ||
                 map.GetNode<NMapShareButton>(ShareButton).IsTakingScreenshot())
@@ -67,7 +70,6 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
             if (size.X < 2 || size.Y < 2) return;
             if (sky == null)
             {
-                screen = map;
                 sky = new SubViewport
                 {
                     Name = "OCU_StarTide", Disable3D = true, Size = size, GuiDisableInput = true,
@@ -86,7 +88,7 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
             var drawings = map.Drawings;
             for (int i = masks.Count - 1; i >= 0; i--)
             {
-                if (masks[i].StillNeeded(drawings)) continue;
+                if (masks[i].StillNeeded(drawings) && owners.Enabled(masks[i].Source)) continue;
                 masks[i].Dispose();
                 masks.RemoveAt(i);
             }
@@ -96,7 +98,7 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
                     player.GetNodeOrNull<SubViewport>(DrawViewport) is not { } ink ||
                     ink.GetChildCount() == 0) continue;
                 var source = player.GetNode<TextureRect>(DrawTexture);
-                if (!source.IsVisibleInTree() || source.VisibilityLayer == 0 || IsMounted(source)) continue;
+                if (!source.IsVisibleInTree() || source.VisibilityLayer == 0 || IsMounted(source) || !owners.Enabled(source)) continue;
                 // Reuse clean game scenes, before character-specific styling runs.
                 var pen = drawings.Get("_lineDrawScene").As<PackedScene>();
                 var rubber = drawings.Get("_lineEraseScene").As<PackedScene>();
@@ -106,7 +108,7 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
                 mask.Mount(material!);
             }
 
-            bool visible = masks.Count != 0 || brush.PreviewVisible;
+            bool visible = masks.Count != 0 || (brush.PreviewVisible && brush.StarsEnabled);
             SetRunning(sky, visible);
             if (!visible) return;
             double now = Time.GetTicksUsec() / 1_000_000.0;
@@ -144,6 +146,7 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
 
     private void Release()
     {
+        owners.Clear();
         ClearMasks();
         if (brush.ScreenMaterial == material) brush.ScreenMaterial = null;
         material?.Dispose();

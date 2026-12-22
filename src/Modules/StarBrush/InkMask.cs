@@ -26,6 +26,7 @@ internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene p
             throw new InvalidOperationException("绘图显示层已被占用");
         mask.Texture = coverage.Mount(mask);
         mask.Material = material;
+        mask.TextureFilter = CanvasItem.TextureFilterEnum.Linear;
         effects.Mount(mask);
         parent.AddChild(mask);
         parent.MoveChild(mask, source.GetIndex() + 1);
@@ -59,7 +60,7 @@ internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene p
         mask.StretchMode = source.StretchMode;
         mask.FlipH = source.FlipH;
         mask.FlipV = source.FlipV;
-        effects.Update(mask);
+        effects.Update(mask, ink.Size);
     }
 
     public void Dispose()

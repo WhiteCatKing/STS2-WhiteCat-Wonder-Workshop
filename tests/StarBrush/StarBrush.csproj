@@ -10,7 +10,7 @@
     <Compile Include="../../src/Core/BrushPresentation.cs" Link="BrushPresentation.cs" />
     <Compile Include="../../src/Modules/StarBrush/StrokeCoverage.cs" Link="StrokeCoverage.cs" />
     <Compile Include="../../src/Modules/StarBrush/RiftEffects.cs" Link="RiftEffects.cs" />
-    <Compile Include="../../src/Modules/StarBrush/RiftField.cs" Link="RiftField.cs" />
+    <Compile Include="../../src/Modules/StarBrush/BrushPresence.cs" Link="BrushPresence.cs" />
     <Compile Include="../../src/Modules/StarBrush/ScreenInk.cs" Link="ScreenInk.cs" />
     <Compile Include="../../src/Modules/StarBrush/InkMask.cs" Link="InkMask.cs" />
   </ItemGroup>

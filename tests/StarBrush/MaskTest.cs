@@ -19,9 +19,9 @@ public partial class MaskTest : Node
                 Check(next >= prev, "width is monotone");
                 prev = next;
             }
-            VerifyEdges();
+            VerifyPeers();
             Verify();
-            GD.Print("StarBrush + BrushSize OK: rift edges, saturation, trail, erasing, 4 aspect ratios, 3 zooms, 91 angles, visibility, conflict and cleanup.");
+            GD.Print("StarBrush + BrushSize OK: per-author switching, dots, solid caps, trail, erasing, 4 aspect ratios, 3 zooms, 91 angles, visibility, conflict and cleanup.");
             GetTree().Quit();
         }
         catch (Exception e) { GD.PrintErr(e); GetTree().Quit(1); }
@@ -42,27 +42,33 @@ public partial class MaskTest : Node
         return scene;
     }
 
-    private static void VerifyEdges()
+    private static void VerifyPeers()
     {
-        var field = new RiftField(new(100, 80));
-        Vector2[] line = [new(12, 41), new(86, 41)];
-        field.Stroke(line, 0, 2, false);
-        int count = field.Count;
-        Check(count > 30, "long pen");
-        field.Stroke(line, 0, 2, false);
-        Check(field.Count == count, "overlap emits once");
-        var rng = new Random(10);
-        Check(field.Edge(rng, out int from, out int to, out var point, out var dir)
-            && field.Exposed(from, to) && dir.IsNormalized() && point.Y != 41, "edge normal");
-        field.Stroke(line, 0, 10, true);
-        Check(field.Count == 0 && !field.Exposed(from, to), "erase anchor");
-        for (int y = 0; y <= 80; y++)
-            field.Stroke([new(-1, y), new(101, y)], 0, 2, false);
-        Check(field.Count == 50 * 40 && !field.Edge(rng, out _, out _, out _, out _), "solid interior");
-        field.Stroke([new(0, 0), new(100, 80)], 0, 12, true);
-        Check(field.Count < 50 * 40, "diagonal erase");
-        field.Stroke([new(100, 80), new(0, 0)], 0, 12, false);
-        Check(field.Count == 50 * 40, "reverse repaint");
+        var data = new Dictionary<(ulong room, ulong author), string>();
+        int writes = 0;
+        BrushPresence Peer(ulong id) => new((room, flag) =>
+        {
+            data[(room, id)] = flag;
+            writes++;
+        }, (room, other) => data.GetValueOrDefault((room, other), ""));
+        var a = Peer(1);
+        var b = Peer(2);
+        a.Update(0, true, 0);
+        Check(writes == 0 && !a.RemoteEnabled(2), "offline");
+        a.Update(10, true, 0);
+        b.Update(10, false, 0);
+        Check(!a.RemoteEnabled(2) && b.RemoteEnabled(1) && !b.RemoteEnabled(3), "independent authors");
+        b.Update(10, false, 100);
+        Check(writes == 2, "no repeated writes");
+        a.Update(10, false, 101);
+        b.Update(10, true, 201);
+        a.Update(10, false, 202);
+        Check(a.RemoteEnabled(2) && !b.RemoteEnabled(1), "reverse choices");
+        b.Update(11, true, 220);
+        Check(!b.RemoteEnabled(1) && writes == 5, "new lobby");
+        a.Update(11, true, 300);
+        b.Update(11, true, 500);
+        Check(b.RemoteEnabled(1), "rejoin");
     }
 
     void Verify()
@@ -118,12 +124,12 @@ public partial class MaskTest : Node
         var surface = aperture.GetNode<SubViewport>("OCU_StrokeCoverage");
         mask.Align(1);
         var tip = aperture.GetNode<Node2D>("OCU_Trail");
-        var rift = aperture.GetNode<Node2D>("OCU_Rift");
-        var dust = rift.GetNode<Node2D>("Stardust");
-        var halo = rift.GetNode<Node2D>("Aura");
-        Check(!tip.Visible && rift.ShowBehindParent && rift.Scale == new Vector2(2, 2), "history has no trail");
+        Check(!aperture.HasNode("OCU_Rift") && !tip.Visible, "no edge effects or replay trail");
+        Check(surface.Size == ink.Size * 2 && surface.CanvasTransform.Scale == Vector2.One * 2, "mask density");
         var clean = surface.GetChild<Line2D>(0);
-        Check(clean.Width == 4 && clean.Material == null && clean.DefaultColor == Colors.White, "skin removed");
+        Check(clean.Width == 4 * BrushPresentation.SolidWidth && clean.Texture == null &&
+            clean.BeginCapMode == Line2D.LineCapMode.Round && clean.EndCapMode == Line2D.LineCapMode.Round &&
+            clean.Material == null && clean.DefaultColor == Colors.White, "skin removed");
         Check(clean.Points.SequenceEqual(styled.Points), "points");
         styled.AddPoint(new(34, 91));
         mask.Align(1);
@@ -131,17 +137,9 @@ public partial class MaskTest : Node
         Check(tip.Visible, "live trail");
         for (int frame = 1; frame <= 60; frame++) mask.Align(1 + frame / 60d);
         Check(!tip.Visible, "trail expires");
-        bool emitted = false;
-        for (int frame = 1; frame <= 300; frame++)
-        {
-            mask.Align(2 + frame / 60d);
-            Check(halo.Visible && halo.SelfModulate.A is > .09f and < .13f, "faint halo throughout pulse");
-            if (frame > 180) emitted |= dust.Visible;
-        }
-        Check(!tip.Visible && emitted, "edge stays active after original particles expire");
         source.FlipH = source.FlipV = true;
         mask.Align(7);
-        Check(rift.Scale == -Vector2.One * 2 && tip.Position == source.Size, "flipped canvas");
+        Check(tip.Scale == -Vector2.One * 2 && tip.Position == source.Size, "flipped canvas");
         source.FlipH = source.FlipV = false;
         styled.AddPoint(new(40, 95));
         mask.Align(7.1);
@@ -149,11 +147,18 @@ public partial class MaskTest : Node
         var erase = rubber.Instantiate<Line2D>();
         erase.Points = styled.Points;
         ink.AddChild(erase);
-        ink.AddChild(pen.Instantiate<Line2D>());
+        var dot = pen.Instantiate<Line2D>();
+        dot.Points = [new(41, 62), new(41, 62.5f)];
+        ink.AddChild(dot);
         mask.Align(7.2);
-        Check(!tip.Visible && !dust.Visible, "eraser removes effects");
+        Check(!tip.Visible, "tap does not create movement");
         Check(surface.GetChildCount() == 3 && surface.GetChild<Line2D>(1).Width == 18 &&
-            surface.GetChild<Line2D>(2).Width == 4, "erase then redraw");
+            surface.GetChild<Line2D>(2).Width == 4 * BrushPresentation.SolidWidth, "erase then redraw");
+        var dotCopy = surface.GetChild<Line2D>(2);
+        Check(dotCopy.GetPointCount() == 1 && dot.GetPointCount() == 2, "round tap keeps native data");
+        dot.AddPoint(new(73, 62));
+        mask.Align(7.3);
+        Check(dotCopy.GetPointCount() == 2 && dotCopy.GetPointPosition(1) == new Vector2(73,62), "no seed hook");
         Check(styled.Width == 10 && styled.DefaultColor == Colors.Orange && styled.Material != null &&
             glitter.GetParent() == source, "original skin intact");
         source.Texture = null;
@@ -179,11 +184,11 @@ public partial class MaskTest : Node
         brush.WidthFactor = line => line == styled ? 3 : 1;
         mask.Align(9);
         var copies = surface.GetChildren().OfType<Line2D>().Where(l => !l.IsQueuedForDeletion()).ToArray();
-        Check(copies.Select(l => l.Width).SequenceEqual(new float[] {12,18,4}) && !tip.Visible,
+        Check(copies.Select(l => l.Width).SequenceEqual(new float[] {12 * BrushPresentation.SolidWidth,18,4 * BrushPresentation.SolidWidth}) && !tip.Visible,
             "requested size independent of skin and eraser");
         brush.WidthFactor = null;
         mask.Align(10);
-        Check(surface.GetChildren().OfType<Line2D>().First(l => !l.IsQueuedForDeletion()).Width == 4,
+        Check(surface.GetChildren().OfType<Line2D>().First(l => !l.IsQueuedForDeletion()).Width == 4 * BrushPresentation.SolidWidth,
             "width module disabled");
         source.Visible = false;
         Check(!mask.StillNeeded(paper), "hidden ink");

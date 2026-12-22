@@ -33,6 +33,7 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
             {
                 Hook(typeof(NMapDrawings), nameof(NMapDrawings.BeginLineLocal), nameof(AfterBegin), false);
                 Hook(typeof(NMouseModeMapDrawingInput), "ProcessMouseDrawingEvent", nameof(BeforeDraw), true);
+                Hook(typeof(NMapScreen), "ProcessMouseDrawingEvent", nameof(BeforeQuickDraw), true);
                 active = this;
                 brush.WidthFactor = Factor;
                 RenderingServer.FramePreDraw += Render;
@@ -76,13 +77,26 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
         catch (Exception error) { self?.Fail(error); }
     }
 
+    // Right-click normally starts a quick line before the toolbar sees it.
+    private static bool BeforeQuickDraw(NMapScreen __instance, InputEvent __0)
+    {
+        try
+        {
+            if (__0 is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right } b &&
+                active?.tools is { } ui && __instance == ui.Map &&
+                ActiveScreenContext.Instance.IsCurrent(ui.Map) && ui.Hit(b.GlobalPosition)) return false;
+        }
+        catch (Exception error) { active?.Fail(error); }
+        return true;
+    }
+
     // In latched pen mode the game processes presses before GUI controls.
-    // Suppress only a new left press inside our own controls, never a release.
+    // Suppress only a new press inside our own controls, never a release.
     private static bool BeforeDraw(NMouseModeMapDrawingInput __instance, InputEvent __0)
     {
         try
         {
-            if (__0 is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } b &&
+            if (__0 is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left or MouseButton.Right } b &&
                 active?.tools is { } ui && __instance.GetParent() == ui.Map &&
                 ActiveScreenContext.Instance.IsCurrent(ui.Map) && ui.Hit(b.GlobalPosition)) return false;
         }

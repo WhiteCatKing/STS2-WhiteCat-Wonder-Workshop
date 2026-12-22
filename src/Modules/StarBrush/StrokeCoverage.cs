@@ -14,7 +14,40 @@ internal sealed class StrokeCoverage(SubViewport ink, PackedScene pen, PackedSce
         Name = "OCU_StrokeCoverage", Disable3D = true, TransparentBg = true, GuiDisableInput = true,
         RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
     };
-    private readonly List<(Line2D Source, Line2D Copy)> strokes = [];
+    private sealed record Stroke(Line2D Source, Line2D Copy, bool Eraser)
+    {
+        public int Count { get; private set; }
+
+        public void Update(RiftEffects effects, bool live)
+        {
+            var points = Source.Points;
+            Count = points.Length;
+            // The game seeds each line with an artificial half-texel vertical
+            // segment. Drop it only from the local outline, including on replay.
+            if (!Eraser && points.Length > 1)
+            {
+                int next = 1;
+                for (int i = 1; i < points.Length; i++)
+                {
+                    if (i == 1 && (points[1] - points[0]).DistanceSquaredTo(new Vector2(0, .5f)) < .00001f)
+                        continue;
+                    if (points[next - 1].DistanceSquaredTo(points[i]) > .00001f)
+                        points[next++] = points[i];
+                }
+                Array.Resize(ref points, next);
+            }
+            effects.Stroke(points, Copy.GetPointCount(), Eraser, live);
+            Copy.Points = points;
+            Copy.QueueRedraw();
+        }
+
+        public void DrawDot()
+        {
+            if (Copy.GetPointCount() == 1)
+                Copy.DrawCircle(Copy.GetPointPosition(0), Copy.Width / 2, Colors.White);
+        }
+    }
+    private readonly List<Stroke> strokes = [];
     private bool subscribed;
     private bool changed = true;
     private bool redrawPending;
@@ -40,10 +73,16 @@ internal sealed class StrokeCoverage(SubViewport ink, PackedScene pen, PackedSce
             Trim(0);
             first = changed = true;
         }
-        bool dirty = surface.Size != ink.Size;
+        // One coverage texel per map pixel, independent of map rotation and zoom.
+        var size = ink.Size * 2;
+        bool dirty = surface.Size != size;
         bool replay = first || dirty;
         first = false;
-        if (dirty) surface.Size = ink.Size;
+        if (dirty)
+        {
+            surface.Size = size;
+            surface.CanvasTransform = Transform2D.Identity.Scaled(Vector2.One * 2);
+        }
         if (changed)
         {
             changed = false;
@@ -60,12 +99,23 @@ internal sealed class StrokeCoverage(SubViewport ink, PackedScene pen, PackedSce
                     var copy = scene.Instantiate<Line2D>();
                     copy.Position = Vector2.Zero;
                     copy.DefaultColor = Colors.White;
-                    if (scene == pen && factor != null) copy.Width *= factor(line);
-                    var points = line.Points;
-                    copy.Points = points;
-                    if (!replay) effects.Stroke(points, 0, copy.Width, scene == rubber, true);
+                    var stroke = new Stroke(line, copy, scene == rubber);
+                    if (!stroke.Eraser)
+                    {
+                        copy.Texture = null;
+                        copy.Material = null;
+                        copy.Gradient = null;
+                        copy.WidthCurve = null;
+                        copy.Width *= BrushPresentation.SolidWidth * (factor?.Invoke(line) ?? 1);
+                        copy.BeginCapMode = copy.EndCapMode = Line2D.LineCapMode.Round;
+                        copy.JointMode = Line2D.LineJointMode.Round;
+                        copy.RoundPrecision = 32;
+                        copy.Antialiased = false;
+                        copy.Draw += stroke.DrawDot;
+                    }
+                    stroke.Update(effects, !replay);
                     surface.AddChild(copy);
-                    strokes.Add((line, copy));
+                    strokes.Add(stroke);
                 }
                 else Sync(index, effects, ref replay);
                 index++;
@@ -76,12 +126,7 @@ internal sealed class StrokeCoverage(SubViewport ink, PackedScene pen, PackedSce
         // The game appends points to one active line at the end of each player's list.
         else if (strokes.Count != 0) dirty |= Sync(strokes.Count - 1, effects, ref replay);
 
-        if (replay)
-        {
-            effects.Reset(ink.Size);
-            foreach (var (line, copy) in strokes)
-                effects.Stroke(copy.Points, 0, copy.Width, line.SceneFilePath == rubber.ResourcePath, false);
-        }
+        if (replay) effects.Reset();
 
         // FramePreDraw can run after Godot has submitted this frame's Line2D mesh.
         // Keep the next render too, then reuse the finished mask while idle.
@@ -91,13 +136,11 @@ internal sealed class StrokeCoverage(SubViewport ink, PackedScene pen, PackedSce
 
     private bool Sync(int index, RiftEffects effects, ref bool replay)
     {
-        var (line, copy) = strokes[index];
-        int previous = copy.GetPointCount();
-        if (line.GetPointCount() == previous) return false;
-        var points = line.Points;
-        copy.Points = points;
-        replay |= points.Length < previous;
-        if (!replay) effects.Stroke(points, previous, copy.Width, line.SceneFilePath == rubber.ResourcePath, true);
+        var stroke = strokes[index];
+        int count = stroke.Source.GetPointCount();
+        if (count == stroke.Count) return false;
+        replay |= count < stroke.Count;
+        stroke.Update(effects, !replay);
         return true;
     }
 
@@ -105,6 +148,7 @@ internal sealed class StrokeCoverage(SubViewport ink, PackedScene pen, PackedSce
     {
         for (int i = strokes.Count - 1; i >= count; i--)
         {
+            if (!strokes[i].Eraser) strokes[i].Copy.Draw -= strokes[i].DrawDot;
             strokes[i].Copy.Hide();
             strokes[i].Copy.QueueFree();
             strokes.RemoveAt(i);
