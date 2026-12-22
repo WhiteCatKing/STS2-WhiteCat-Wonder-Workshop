@@ -5,8 +5,9 @@ namespace OppressiveCombatUI.Modules.StarBrush;
 
 // Mask the whole original presentation branch, including child effects, without
 // detaching it or changing any of the skin's materials or callbacks.
-internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene pen, PackedScene rubber) : IDisposable
+internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene pen, PackedScene rubber, Action<Exception> fail) : IDisposable
 {
+    private readonly RiftEffects effects = new(fail);
     private readonly StrokeCoverage coverage = new(ink, pen, rubber);
     public TextureRect Source => source;
     private readonly Node parent = source.GetParent();
@@ -24,6 +25,7 @@ internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene p
             throw new InvalidOperationException("绘图显示层已被占用");
         mask.Texture = coverage.Mount(mask);
         mask.Material = material;
+        effects.Mount(mask);
         parent.AddChild(mask);
         parent.MoveChild(mask, source.GetIndex() + 1);
         mask.VisibilityLayer = originalLayer;
@@ -42,9 +44,10 @@ internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene p
         return source.IsVisibleInTree() && ink.GetChildCount() > 0;
     }
 
-    public void Align()
+    public void Align(double now)
     {
-        coverage.Update();
+        effects.Begin(now);
+        coverage.Update(effects);
         mask.ZIndex = source.ZIndex;
         mask.ZAsRelative = source.ZAsRelative;
         mask.Size = source.Size;
@@ -55,6 +58,7 @@ internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene p
         mask.StretchMode = source.StretchMode;
         mask.FlipH = source.FlipH;
         mask.FlipV = source.FlipV;
+        effects.Update(mask);
     }
 
     public void Dispose()
@@ -62,6 +66,7 @@ internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene p
         if (ownsLayer && IsInstanceValid(source) && source.VisibilityLayer == 0)
             source.VisibilityLayer = originalLayer;
         ownsLayer = false;
+        effects.Dispose();
         coverage.Dispose();
         if (IsInstanceValid(mask)) { mask.Hide(); mask.QueueFree(); }
     }

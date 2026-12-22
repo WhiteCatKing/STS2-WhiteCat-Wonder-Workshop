@@ -7,8 +7,9 @@ public partial class MaskTest : Node
     {
         try
         {
+            VerifyEdges();
             Verify();
-            GD.Print("StarBrush OK: 4 aspect ratios, 3 zooms, 91 angles, visibility, conflict and cleanup.");
+            GD.Print("StarBrush OK: rift edges, saturation, trail, erasing, 4 aspect ratios, 3 zooms, 91 angles, visibility, conflict and cleanup.");
             GetTree().Quit();
         }
         catch (Exception e) { GD.PrintErr(e); GetTree().Quit(1); }
@@ -29,12 +30,35 @@ public partial class MaskTest : Node
         return scene;
     }
 
+    private static void VerifyEdges()
+    {
+        var field = new RiftField(new(100, 80));
+        Vector2[] line = [new(12, 41), new(86, 41)];
+        field.Stroke(line, 0, 2, false);
+        int count = field.Count;
+        Check(count > 30, "long pen");
+        field.Stroke(line, 0, 2, false);
+        Check(field.Count == count, "overlap emits once");
+        var rng = new Random(10);
+        Check(field.Edge(rng, out int from, out int to, out var point, out var dir)
+            && field.Exposed(from, to) && dir.IsNormalized() && point.Y != 41, "edge normal");
+        field.Stroke(line, 0, 10, true);
+        Check(field.Count == 0 && !field.Exposed(from, to), "erase anchor");
+        for (int y = 0; y <= 80; y++)
+            field.Stroke([new(-1, y), new(101, y)], 0, 2, false);
+        Check(field.Count == 50 * 40 && !field.Edge(rng, out _, out _, out _, out _), "solid interior");
+        field.Stroke([new(0, 0), new(100, 80)], 0, 12, true);
+        Check(field.Count < 50 * 40, "diagonal erase");
+        field.Stroke([new(100, 80), new(0, 0)], 0, 12, false);
+        Check(field.Count == 50 * 40, "reverse repaint");
+    }
+
     void Verify()
     {
         var sky = new SubViewport { Disable3D = true };
         var paper = new Control { Position = new(-430, 772), PivotOffset = new(960, 600) };
         var player = new Control();
-        var ink = new SubViewport { Name = "DrawViewport" };
+        var ink = new SubViewport { Name = "DrawViewport", Size = new(960, 1620) };
         var source = new TextureRect
         {
             Texture = ink.GetTexture(), VisibilityLayer = 7, Modulate = Colors.Magenta,
@@ -57,7 +81,7 @@ public partial class MaskTest : Node
         source.AddChild(glitter);
         glitter.AddChild(new Sprite2D());
         player.AddChild(source);
-        using var mask = new InkMask(source, ink, pen, rubber);
+        using var mask = new InkMask(source, ink, pen, rubber, e => throw e);
         using var material = ScreenInk.Create(sky.GetTexture());
         mask.Mount(material);
         const VisualShader.Type fragment = VisualShader.Type.Fragment;
@@ -79,17 +103,35 @@ public partial class MaskTest : Node
         var aperture = player.GetNode<TextureRect>("OCU_StarMask");
         Check(aperture.Material == material, "material");
         var surface = aperture.GetNode<SubViewport>("OCU_StrokeCoverage");
-        mask.Align();
+        mask.Align(1);
+        var tip = aperture.GetNode<Node2D>("OCU_Trail");
+        var rift = aperture.GetNode<Node2D>("OCU_Rift");
+        var dust = rift.GetNode<Node2D>("Stardust");
+        Check(!tip.Visible && rift.ShowBehindParent && rift.Scale == new Vector2(2, 2), "history has no trail");
         var clean = surface.GetChild<Line2D>(0);
         Check(clean.Width == 4 && clean.Material == null && clean.DefaultColor == Colors.White, "skin removed");
         Check(clean.Points.SequenceEqual(styled.Points), "points");
         styled.AddPoint(new(34, 91));
-        mask.Align();
+        mask.Align(1);
         Check(clean.Points.SequenceEqual(styled.Points), "live stroke");
+        Check(tip.Visible, "live trail");
+        for (int frame = 1; frame <= 60; frame++) mask.Align(1 + frame / 60d);
+        Check(!tip.Visible && dust.Visible, "trail expires, edge stays active");
+        for (int frame = 1; frame <= 300; frame++) mask.Align(2 + frame / 60d);
+        Check(!tip.Visible && dust.Visible, "edge stays active after original particles expire");
+        source.FlipH = source.FlipV = true;
+        mask.Align(7);
+        Check(rift.Scale == -Vector2.One * 2 && tip.Position == source.Size, "flipped canvas");
+        source.FlipH = source.FlipV = false;
+        styled.AddPoint(new(40, 95));
+        mask.Align(7.1);
+        Check(tip.Visible, "start new trail");
         var erase = rubber.Instantiate<Line2D>();
+        erase.Points = styled.Points;
         ink.AddChild(erase);
         ink.AddChild(pen.Instantiate<Line2D>());
-        mask.Align();
+        mask.Align(7.2);
+        Check(!tip.Visible && !dust.Visible, "eraser removes effects");
         Check(surface.GetChildCount() == 3 && surface.GetChild<Line2D>(1).Width == 18 &&
             surface.GetChild<Line2D>(2).Width == 4, "erase then redraw");
         Check(styled.Width == 10 && styled.DefaultColor == Colors.Orange && styled.Material != null &&
@@ -107,7 +149,7 @@ public partial class MaskTest : Node
                 paper.Position = new Vector2(305 - 9 * i, -473 + i);
                 paper.RotationDegrees = i;
                 paper.Scale = Vector2.One * zoom;
-                mask.Align();
+                mask.Align(8);
                 var a = aperture.GetGlobalTransformWithCanvas();
                 var s = source.GetGlobalTransformWithCanvas();
                 Check((a * source.Size).DistanceTo(s * source.Size) < .01f, "paper alignment");
@@ -124,7 +166,7 @@ public partial class MaskTest : Node
         ink.Reparent(other);
         source.Reparent(other);
         source.Visible = true;
-        using var second = new InkMask(source, ink, pen, rubber);
+        using var second = new InkMask(source, ink, pen, rubber, e => throw e);
         second.Mount(material);
         source.VisibilityLayer = 3;
         bool conflict = false;

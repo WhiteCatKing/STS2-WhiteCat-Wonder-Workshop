@@ -100,15 +100,16 @@ internal sealed class Module : IUiModule
                 var pen = drawings.Get("_lineDrawScene").As<PackedScene>();
                 var rubber = drawings.Get("_lineEraseScene").As<PackedScene>();
                 if (pen == null || rubber == null) throw new InvalidOperationException("无法读取原版画笔或橡皮场景");
-                var mask = new InkMask(source, ink, pen, rubber);
+                var mask = new InkMask(source, ink, pen, rubber, Fail);
                 masks.Add(mask);
                 mask.Mount(material!);
             }
 
             SetRunning(sky, masks.Count != 0);
             if (masks.Count == 0) return;
-            ocean!.Animate(size, Time.GetTicksUsec() / 1_000_000.0);
-            foreach (var mask in masks) mask.Align();
+            double now = Time.GetTicksUsec() / 1_000_000.0;
+            ocean!.Animate(size, now);
+            foreach (var mask in masks) mask.Align(now);
         }
         catch (Exception error) { Fail(error); }
     }
