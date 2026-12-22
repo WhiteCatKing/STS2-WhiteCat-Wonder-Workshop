@@ -11,7 +11,14 @@ internal sealed class MapView : IDisposable
     private readonly Vector2 initialPivot, markerPivot;
     private readonly List<NMapPoint> icons = new();
     private readonly FlipButton button;
+    private readonly ZoomControl slider;
+    private readonly Action<Exception> fail;
     private Vector2 pivot, lastMarkerPivot;
+    private float zoom = 1, requested;
+    private bool fit, updating;
+    internal float Zoom => zoom;
+    private Rect2 Sheet => new Rect2(background.Position, background.Size).GrowIndividual(0, -80, 0, -80);
+    private float Minimum => MapTurn.Minimum(Map.Size, Sheet.Size.Y);
     private float applied, clearance;
     private Vector2 measured;
     private bool dirty = true;
@@ -21,9 +28,11 @@ internal sealed class MapView : IDisposable
     internal readonly NMapScreen Map;
     internal readonly MapTurn Turn;
 
-    internal MapView(NMapScreen map, bool horizontal, Action click)
+    internal MapView(NMapScreen map, bool horizontal, Action click, float savedZoom, Action<float, bool> save, Action<Exception> fail)
     {
         Map = map;
+        this.fail = fail;
+        requested = savedZoom;
         Turn = new MapTurn(horizontal);
         paper = map.GetNode<Control>("TheMap");
         points = paper.GetNode<Control>("Points");
@@ -33,25 +42,37 @@ internal sealed class MapView : IDisposable
         var legend = map.GetNode<Control>("MapLegend");
         pivot = initialPivot = paper.PivotOffset;
         lastMarkerPivot = markerPivot = marker.PivotOffset;
-        if (legend.HasNode("OCU_FlipMap") || !pivot.IsZeroApprox() || !LayoutOwned())
+        if (legend.HasNode("OCU_MapZoom") || legend.HasNode("OCU_FlipMap") || !pivot.IsZeroApprox() || !LayoutOwned())
             throw new InvalidOperationException("地图已有其他布局，保留原效果");
         button = new FlipButton(legend, click);
+        try
+        {
+            slider = new ZoomControl(legend, Minimum, Math.Clamp(requested, Minimum, 1), (value, commit) =>
+            {
+                if (!Active || Map.IsTraveling) return;
+                requested = value;
+                fit = value == Minimum && Turn.Horizontal;
+                save(value, commit);
+            }, fail);
+        }
+        catch { button.Dispose(); throw; }
         points.ChildOrderChanged += Refresh;
+        paper.ItemRectChanged += SyncScroll;
     }
 
     private void Refresh() => dirty = true;
     internal bool Active => open && Map.IsOpen && !share.IsTakingScreenshot()
         && paper.GetParent() == Map && Map.IsVisibleInTree();
 
-    internal bool OnButton(Vector2 screen) => Active && button.Hit.IsVisibleInTree() &&
+    internal bool OnButton(Vector2 screen) => Active && (slider.Contains(screen) || button.Hit.IsVisibleInTree() &&
         new Rect2(Vector2.Zero, button.Hit.Size).HasPoint(
-            button.Hit.GetGlobalTransformWithCanvas().AffineInverse() * screen);
+            button.Hit.GetGlobalTransformWithCanvas().AffineInverse() * screen));
 
     private bool LayoutOwned() =>
         paper.GetParent() == Map && points.GetParent() == paper && marker.GetParent() == paper &&
         Map.Drawings.GetParent() == paper && background.GetParent() == paper &&
         Mathf.IsEqualApprox(paper.Rotation, applied) && paper.PivotOffset.IsEqualApprox(pivot)
-        && paper.Scale.IsEqualApprox(Vector2.One) && points.Scale.IsEqualApprox(Vector2.One)
+        && paper.Scale.IsEqualApprox(Vector2.One * zoom) && points.Scale.IsEqualApprox(Vector2.One)
         && Mathf.IsZeroApprox(points.Rotation) && Mathf.IsEqualApprox(marker.Rotation, -applied)
         && marker.PivotOffset.IsEqualApprox(lastMarkerPivot);
 
@@ -60,8 +81,12 @@ internal sealed class MapView : IDisposable
         // Vanilla borrows TheMap for a full vertical export in a SubViewport.
         if (share.IsTakingScreenshot() || !Map.IsVisibleInTree())
         {
-            if (open) Restore();
-            open = false;
+            if (open)
+            {
+                open = false;
+                slider.Cancel();
+                Restore();
+            }
             return;
         }
         if (!LayoutOwned()) throw new InvalidOperationException("地图画布已被其他布局接管");
@@ -87,10 +112,17 @@ internal sealed class MapView : IDisposable
         ulong now = Time.GetTicksUsec();
         float dt = open ? (now - last) / 1_000_000f : 0;
         last = now;
+        bool entering = !open || !Turn.AtRest;
         if (!open) Turn.Finish();
         open = true;
         button.Update(dt);
+        float nextZoom = Math.Clamp(requested, Minimum, 1);
+        slider.Update(Minimum, nextZoom);
         Turn.Step(dt);
+        // Align the full sheet once on entry. Later panning can uncover
+        // the end hidden behind the legend, even at minimum zoom.
+        if (entering && Turn.AtRest)
+            fit = Turn.Horizontal && nextZoom == Minimum && nextZoom < 1;
         float angle = Turn.Angle;
 
         foreach (var icon in icons)
@@ -109,15 +141,45 @@ internal sealed class MapView : IDisposable
             clearance = MapTurn.Clearance(frame, left, right);
             measured = Map.Size;
         }
-        var nextPivot = angle == 0 ? initialPivot :
-            MapTurn.Pivot(frame.GetCenter(), paper.Position, angle, clearance);
-        if (pivot != nextPivot) paper.PivotOffset = pivot = nextPivot;
-        UpdateMarker(angle);
-        if (angle == applied) return;
-        paper.Rotation = angle;
-        foreach (var icon in icons) icon.Rotation = -angle;
-        marker.Rotation = -angle;
-        applied = angle;
+        updating = true;
+        try
+        {
+            SetPivot(angle, nextZoom);
+            if (zoom != nextZoom)
+            {
+                paper.Scale = Vector2.One * nextZoom;
+                zoom = nextZoom;
+            }
+            UpdateMarker(angle);
+            if (angle == applied) return;
+            paper.Rotation = angle;
+            foreach (var icon in icons) icon.Rotation = -angle;
+            marker.Rotation = -angle;
+            applied = angle;
+        }
+        finally { updating = false; }
+    }
+
+    private void SetPivot(float angle, float scale)
+    {
+        var next = angle == 0 && scale == 1 ? initialPivot :
+            MapTurn.Pivot(MapTurn.Frame(Map.Size).GetCenter(), paper.Position, angle, clearance, scale);
+        if (pivot != next) paper.PivotOffset = pivot = next;
+    }
+
+    // Position is changed by native scroll and tweens. Waiting for FramePreDraw
+    // lets Godot submit a vertical step with the previous pivot for one frame.
+    private void SyncScroll()
+    {
+        if (updating || !open || (applied == 0 && zoom == 1)) return;
+        updating = true;
+        try
+        {
+            if (!share.IsTakingScreenshot() && paper.PivotOffset.IsEqualApprox(pivot))
+                SetPivot(applied, zoom);
+        }
+        catch (Exception e) { fail(e); }
+        finally { updating = false; }
     }
 
     private void UpdateMarker(float angle)
@@ -139,15 +201,20 @@ internal sealed class MapView : IDisposable
 
     internal float Rebound(float y, float dt)
     {
-        // Exclude the transparent end margins of the vanilla parchment.
-        var paperRect = new Rect2(background.Position, background.Size).GrowIndividual(0, -80, 0, -80);
-        return MapTurn.Rebound(y, MapTurn.Frame(Map.Size), paperRect, dt);
+        var frame = MapTurn.Frame(Map.Size);
+        if (fit)
+        {
+            fit = false;
+            if (Turn.Horizontal) return MapTurn.FitScroll(frame, Sheet, Map.Size.X, Minimum);
+        }
+        return MapTurn.Rebound(y, frame, Sheet, dt, zoom, Turn.Horizontal);
     }
 
     private void Restore()
     {
         if (GodotObject.IsInstanceValid(paper))
         {
+            if (paper.Scale.IsEqualApprox(Vector2.One * zoom)) paper.Scale = Vector2.One;
             if (Mathf.IsEqualApprox(paper.Rotation, applied)) paper.Rotation = 0;
             if (paper.PivotOffset.IsEqualApprox(pivot)) paper.PivotOffset = initialPivot;
         }
@@ -159,6 +226,8 @@ internal sealed class MapView : IDisposable
         foreach (var icon in icons)
             if (GodotObject.IsInstanceValid(icon) && Mathf.IsEqualApprox(icon.Rotation, -applied))
                 icon.Rotation = 0;
+        zoom = 1;
+        fit = false;
         applied = 0;
         pivot = initialPivot;
         lastMarkerPivot = markerPivot;
@@ -166,8 +235,11 @@ internal sealed class MapView : IDisposable
 
     public void Dispose()
     {
+        open = false;
+        if (GodotObject.IsInstanceValid(paper)) paper.ItemRectChanged -= SyncScroll;
         if (GodotObject.IsInstanceValid(points)) points.ChildOrderChanged -= Refresh;
         Restore();
+        slider.Dispose();
         button.Dispose();
     }
 }

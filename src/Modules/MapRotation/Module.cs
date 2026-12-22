@@ -18,6 +18,7 @@ internal sealed class Module : IUiModule
     private Action<string>? stop;
     private MapView? view;
     private bool horizontal = true;
+    private float zoom = 1;
 
     public void Attach(Action<string> disable)
     {
@@ -29,6 +30,12 @@ internal sealed class Module : IUiModule
             {
                 try { horizontal = Preference.Read(Preference.Location); }
                 catch (Exception e) { GD.PrintErr($"[{Owner}] 方向读取失败 {e.Message}"); }
+                try { zoom = Preference.ReadZoom(Preference.ZoomPath); }
+                catch (Exception e) { GD.PrintErr($"[{Owner}] 视距读取失败 {e.Message}"); }
+                PatchCoordinates(typeof(NMapScreen), "ProcessMouseEvent", "GetNetPositionFromScreenPosition");
+                PatchCoordinates(typeof(NMouseHeldMapDrawingInput), "_Ready", "_Input");
+                PatchCoordinates(typeof(NMouseModeMapDrawingInput), "_Input", "ProcessMouseDrawingEvent");
+                PatchCoordinates(typeof(NControllerMapDrawingInput), "_Process");
                 Patch(typeof(NMapScreen), "ProcessMouseEvent", nameof(AfterMouse), false);
                 Patch(typeof(NMapScreen), "UpdateScrollPosition", nameof(BeforeScroll), true);
                 Patch(typeof(NMouseModeMapDrawingInput), "ProcessMouseDrawingEvent", nameof(BeforeDraw), true);
@@ -45,7 +52,52 @@ internal sealed class Module : IUiModule
         var target = AccessTools.DeclaredMethod(type, method) ?? throw new MissingMethodException(method);
         var patch = new HarmonyMethod(typeof(Module), handler) { priority = Priority.Last };
         patches.Patch(target, prefix: before ? patch : null, postfix: before ? null : patch);
-        installed.Add(target);
+        if (!installed.Contains(target)) installed.Add(target);
+    }
+
+    private void PatchCoordinates(Type type, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            var target = AccessTools.DeclaredMethod(type, name) ?? throw new MissingMethodException(name);
+            patches.Patch(target, transpiler: new HarmonyMethod(typeof(Module), nameof(UseScaledInverse))
+                { priority = Priority.Last });
+            installed.Add(target);
+        }
+    }
+
+    // Only the map's screen-to-paper conversions assume an orthonormal basis.
+    // Leave every button, colour, stroke, serialisation and message untouched.
+    private static IEnumerable<CodeInstruction> UseScaledInverse(IEnumerable<CodeInstruction> code)
+    {
+        var original = AccessTools.Method(typeof(Transform2D), nameof(Transform2D.Inverse));
+        var affine = AccessTools.Method(typeof(Transform2D), nameof(Transform2D.AffineInverse));
+        var replacement = AccessTools.Method(typeof(Module), nameof(Inverse));
+        bool found = false;
+        foreach (var instruction in code)
+        {
+            if (instruction.Calls(original))
+            {
+                instruction.operand = replacement;
+                found = true;
+            }
+            if (instruction.Calls(affine))
+                found = true;
+            yield return instruction;
+        }
+        if (!found) throw new InvalidOperationException("无法识别地图坐标换算，保留原版显示");
+    }
+
+    private static Transform2D Inverse(in Transform2D transform) =>
+        active?.view is { Zoom: < 1 } && transform.Determinant() != 0
+            ? transform.AffineInverse() : transform.Inverse();
+
+    private void SaveZoom(float value, bool commit)
+    {
+        zoom = value;
+        if (!commit) return;
+        try { Preference.WriteZoom(Preference.ZoomPath, zoom); }
+        catch (Exception e) { GD.PrintErr($"[{Owner}] 视距仅在本次有效 {e.Message}"); }
     }
 
     private void Render()
@@ -64,7 +116,7 @@ internal sealed class Module : IUiModule
             if (map == null) return;
             if (view == null && map.IsOpen && map.IsVisibleInTree() &&
                 !map.GetNode<NMapShareButton>("%ShareButton").IsTakingScreenshot())
-                view = new MapView(map, horizontal, Toggle);
+                view = new MapView(map, horizontal, Toggle, zoom, SaveZoom, Fail);
             view?.Advance();
         }
         catch (Exception e) { Fail(e); }
@@ -94,8 +146,8 @@ internal sealed class Module : IUiModule
         var module = active;
         try
         {
-            if (module?.view is { } v && v.Map == __instance && v.Active && v.Turn.Angle != 0)
-                ____targetDragPos.Y += v.Turn.Project(motion.Relative) - motion.Relative.Y;
+            if (module?.view is { } v && v.Map == __instance && v.Active && (v.Turn.Angle != 0 || v.Zoom != 1))
+                ____targetDragPos.Y += v.Turn.Project(motion.Relative) / v.Zoom - motion.Relative.Y;
         }
         catch (Exception e) { module?.Fail(e); }
     }
@@ -107,7 +159,7 @@ internal sealed class Module : IUiModule
         var module = active;
         try
         {
-            if (module?.view is { } v && v.Map == __instance && v.Active && v.Turn.Horizontal && v.Turn.AtRest)
+            if (module?.view is { } v && v.Map == __instance && v.Active && (v.Turn.Horizontal || v.Zoom != 1) && v.Turn.AtRest)
                 ____targetDragPos.Y = v.Rebound(____targetDragPos.Y, (float)__0);
         }
         catch (Exception e) { module?.Fail(e); }

@@ -34,10 +34,18 @@ internal sealed class MapTurn(bool horizontal)
         return low > high ? (low + high) / 2 : Math.Clamp(0, low, high);
     }
 
-    internal static Vector2 Pivot(Vector2 centre, Vector2 position, float angle, float clearance)
+    internal static float Minimum(Vector2 size, float length) =>
+        Math.Clamp(Math.Min(size.X, size.Y * (16f / 9)) / length, .01f, 1);
+
+    internal static Vector2 Pivot(Vector2 centre, Vector2 position, float angle, float clearance, float zoom = 1)
     {
-        // (I - R) * correction gives exactly (0, clearance * (1 - cos)).
-        var correction = new Vector2(-MathF.Sin(angle), 1 - MathF.Cos(angle)) * (clearance * .5f);
+        if (angle == 0) return centre - position;
+        // Solve (I - zoom * R) * correction for the old toolbar clearance,
+        // scaled about the same centre as the drawings and paths.
+        float u = 2 * MathF.Pow(MathF.Sin(angle * .5f), 2);
+        float a = 1 - zoom + zoom * u;
+        float b = zoom * MathF.Sin(angle);
+        var correction = new Vector2(-b, a) * (zoom * clearance * u / (a * a + b * b));
         return centre - position + correction;
     }
 
@@ -46,12 +54,21 @@ internal sealed class MapTurn(bool horizontal)
     internal float Project(Vector2 relative) =>
         new Vector2(-Mathf.Sin(Angle), Mathf.Cos(Angle)).Dot(relative);
 
-    internal static float Rebound(float target, Rect2 frame, Rect2 paper, float seconds)
+    internal static float FitScroll(Rect2 frame, Rect2 paper, float width, float zoom)
     {
-        // At 90 degrees x = centre.x + centre.y - (paper.y + scroll).
         var c = frame.GetCenter();
-        float near = c.X + c.Y - paper.End.Y - frame.Position.X;
-        float far = c.X + c.Y - paper.Position.Y - frame.End.X;
+        return c.Y - paper.GetCenter().Y + (c.X - width / 2) / zoom;
+    }
+
+    internal static float Rebound(float target, Rect2 frame, Rect2 paper, float seconds,
+        float zoom = 1, bool horizontal = true)
+    {
+        // Keep both ends reachable under the fixed legend even after fitting.
+        var c = frame.GetCenter();
+        float half = frame.Size.X / (2 * zoom);
+        float inset = frame.Size.Y * .5f * (1 / zoom - 1);
+        float near = horizontal ? c.Y + half - paper.End.Y : -600 + inset;
+        float far = horizontal ? c.Y - half - paper.Position.Y : 1800 - inset;
         if (far < near) return target;
         float limit = Math.Clamp(target, near, far);
         if (Math.Abs(target - limit) < .5f) return limit;

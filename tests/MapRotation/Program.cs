@@ -10,6 +10,11 @@ var file = Path.Combine(Path.GetTempPath(), $"OCU-{Guid.NewGuid():N}.txt");
 try
 {
     Check(Preference.Read(file), "first open");
+    Check(Preference.ReadZoom(file) == 1, "full size by default");
+    Preference.WriteZoom(file, .7654321f);
+    Check(Preference.ReadZoom(file) == .7654321f, "zoom round trip");
+    File.WriteAllText(file, "NaN");
+    Check(Preference.ReadZoom(file) == 1, "invalid zoom");
     foreach (bool choice in new[] { false, true, false })
     {
         Preference.Write(file, choice);
@@ -25,6 +30,44 @@ foreach (float width in new[] { 1440f, 1728f, 1920f, 2560f, 3840f })
     var paper = new Rect2(0, width == 1440 ? -1540 : -1620, width, 3240);
     var c = frame.GetCenter();
     float dt = 1f / fps;
+    var sheet = paper.GrowIndividual(0, -80, 0, -80);
+    float minimum = MapTurn.Minimum(new(width, 1080), sheet.Size.Y);
+    float fit = MapTurn.FitScroll(frame, sheet, width, minimum);
+    float fitLeft = c.X + minimum * (c.Y - fit - sheet.End.Y);
+    float fitRight = c.X + minimum * (c.Y - fit - sheet.Position.Y);
+    Check(Math.Abs(fitLeft - Math.Max(0, width / 2 - 960)) < .001f, "fit left edge");
+    Check(Math.Abs(fitRight - width + fitLeft) < .001f, "fit right edge");
+    foreach (float zoom in new[] { minimum, (minimum + 1) / 2, .99f, 1f })
+    {
+        var local = new Vector2(701, 916);
+        Vector2? previous = null;
+        for (int i = 0; i <= fps; ++i)
+        {
+            float angle = Mathf.Pi / 2 * i / fps;
+            Vector2 scroll = new(0, 1445 - 2073f * i / fps);
+            var anchor = MapTurn.Pivot(c, scroll, angle, 27, zoom);
+            var tx = new Transform2D(angle, Vector2.One * zoom, 0, Vector2.Zero);
+            tx.Origin = scroll + anchor - tx.BasisXform(anchor);
+            var dot = tx * local;
+            Check((tx.AffineInverse() * dot).DistanceTo(local) < .002f, "scaled pen and eraser");
+            Check(Math.Abs(tx.BasisXform(new(0, 8)).Length() - 8 * zoom) < .0001f, "stroke thickness");
+            var desired = c + zoom * ((local + scroll - c).Rotated(angle)
+                + Vector2.Down * 27 * (1 - MathF.Cos(angle)));
+            Check(desired.DistanceTo(dot) < .002f, "fixed zoom centre");
+            float right = Mathf.Pi / 2;
+            var fixedPivot = MapTurn.Pivot(c, scroll, right, 27, zoom);
+            var movedDot = scroll + fixedPivot + zoom * (local - fixedPivot).Rotated(right);
+            if (previous != null) Check(Math.Abs(previous.Value.Y - movedDot.Y) < .001f, "wheel Y drift");
+            previous = movedDot;
+        }
+        foreach (bool start in new[] { true, false })
+        {
+            float y = start ? -4000 : 5000;
+            for (int i = 0; i < fps * 2; i++) y = MapTurn.Rebound(y, frame, sheet, dt, zoom);
+            float x = c.X + zoom * (c.Y - y - (start ? sheet.End.Y : sheet.Position.Y));
+            Check(Math.Abs(x - (start ? frame.Position.X : frame.End.X)) < .005f, "scaled rebound");
+        }
+    }
     var turn = new MapTurn(false);
     Check(turn.Project(new(72, 38)) == 38, "vertical drag");
     turn.Toggle();
@@ -65,4 +108,4 @@ foreach (float width in new[] { 1440f, 1728f, 1920f, 2560f, 3840f })
     turn.Finish();
     Check(turn.Angle == 0, "restore");
 }
-Console.WriteLine("MapRotation OK: preferences, 5 widths x 4 frame rates, rotation, drag, ink, both limits, 10000 reversals.");
+Console.WriteLine("MapRotation OK: zoom, fit, scaled ink and axis lock, preferences, 5 widths x 4 frame rates, rotation, drag, ink, both limits, 10000 reversals.");
