@@ -6,6 +6,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Modules/StarBrush/StrokeCoverage.cs" Link="StrokeCoverage.cs" />
     <Compile Include="../../src/Modules/StarBrush/InkMask.cs" Link="InkMask.cs" />
   </ItemGroup>
 </Project>

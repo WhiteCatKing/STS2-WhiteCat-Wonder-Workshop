@@ -3,10 +3,11 @@ using static Godot.GodotObject;
 
 namespace OppressiveCombatUI.Modules.StarBrush;
 
-// Reuse only the alpha of the player's composited ink, including native erasures.
-// Leave native strokes, materials, viewport contents and user preferences alone.
-internal sealed class InkMask(TextureRect source, SubViewport ink) : IDisposable
+// Mask the whole original presentation branch, including child effects, without
+// detaching it or changing any of the skin's materials or callbacks.
+internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene pen, PackedScene rubber) : IDisposable
 {
+    private readonly StrokeCoverage coverage = new(ink, pen, rubber);
     public TextureRect Source => source;
     private readonly Node parent = source.GetParent();
     private readonly uint originalLayer = source.VisibilityLayer;
@@ -20,13 +21,9 @@ internal sealed class InkMask(TextureRect source, SubViewport ink) : IDisposable
 
     public void Mount(Texture2D sky)
     {
-        if (originalLayer == 0 || source.GetChildCount() != 0 || source.TopLevel ||
-            source.ClipChildren != CanvasItem.ClipChildrenMode.Disabled ||
-            source.Texture is not ViewportTexture texture || parent.HasNode(mask.Name.ToString()) ||
-            (texture.GetRid() != ink.GetTexture().GetRid() && parent.GetNodeOrNull(texture.ViewportPath) != ink))
-            throw new InvalidOperationException("绘图输出已被接管，保留现有显示");
-        // A scene-local ViewportTexture has a proxy RID distinct from ink.GetTexture().
-        mask.Texture = source.Texture;
+        if (originalLayer == 0 || parent.HasNode(mask.Name.ToString()))
+            throw new InvalidOperationException("绘图显示层已被占用");
+        mask.Texture = coverage.Mount(mask);
         field.Texture = sky;
         mask.AddChild(field);
         parent.AddChild(mask);
@@ -42,13 +39,14 @@ internal sealed class InkMask(TextureRect source, SubViewport ink) : IDisposable
             !parent.IsInsideTree() || parent.GetParent() != drawings) return false;
         if (!IsInstanceValid(mask) || !IsInstanceValid(field) || field.GetParent() != mask ||
             mask.GetParent() != parent || source.GetParent() != parent || ink.GetParent() != parent ||
-            source.VisibilityLayer != 0 || source.Texture != mask.Texture)
+            source.VisibilityLayer != 0)
             throw new InvalidOperationException("绘图输出层发生变化，已让出显示");
         return source.IsVisibleInTree() && ink.GetChildCount() > 0;
     }
 
     public void Align(Transform2D toScreen)
     {
+        coverage.Update();
         mask.ZIndex = source.ZIndex;
         mask.ZAsRelative = source.ZAsRelative;
         mask.Size = source.Size;
@@ -69,6 +67,7 @@ internal sealed class InkMask(TextureRect source, SubViewport ink) : IDisposable
         if (ownsLayer && IsInstanceValid(source) && source.VisibilityLayer == 0)
             source.VisibilityLayer = originalLayer;
         ownsLayer = false;
+        coverage.Dispose();
         if (IsInstanceValid(mask)) { mask.Hide(); mask.QueueFree(); }
         if (IsInstanceValid(field) && field.GetParent() != mask) field.QueueFree();
     }

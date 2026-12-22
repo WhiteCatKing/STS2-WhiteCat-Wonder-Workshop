@@ -19,6 +19,16 @@ public partial class MaskTest : Node
         if (!ok) throw new Exception(message);
     }
 
+    static PackedScene Template(string path, float width)
+    {
+        var scene = new PackedScene();
+        var line = new Line2D { Width = width };
+        Check(scene.Pack(line) == Error.Ok, "pack");
+        line.Free();
+        scene.TakeOverPath(path);
+        return scene;
+    }
+
     void Verify()
     {
         var sky = new SubViewport { Disable3D = true };
@@ -35,12 +45,40 @@ public partial class MaskTest : Node
         AddChild(paper);
         paper.AddChild(player);
         player.AddChild(ink);
-        ink.AddChild(new Line2D());
+        using var pen = Template("res://pen.tscn", 4);
+        using var rubber = Template("res://eraser.tscn", 18);
+        var styled = pen.Instantiate<Line2D>();
+        styled.DefaultColor = Colors.Orange;
+        styled.Width = 10;
+        styled.Material = new CanvasItemMaterial();
+        styled.Points = [new(16, 38), new(21, 45)];
+        ink.AddChild(styled);
+        var glitter = new Node2D { Name = "SkinEffects" };
+        source.AddChild(glitter);
+        glitter.AddChild(new Sprite2D());
         player.AddChild(source);
-        using var mask = new InkMask(source, ink);
+        using var mask = new InkMask(source, ink, pen, rubber);
         mask.Mount(sky.GetTexture());
         var aperture = player.GetNode<TextureRect>("OCU_StarMask");
-        var field = aperture.GetChild<Sprite2D>(0);
+        var field = aperture.GetChildren().OfType<Sprite2D>().Single();
+        var surface = aperture.GetNode<SubViewport>("OCU_StrokeCoverage");
+        mask.Align(Transform2D.Identity);
+        var clean = surface.GetChild<Line2D>(0);
+        Check(clean.Width == 4 && clean.Material == null && clean.DefaultColor == Colors.White, "skin removed");
+        Check(clean.Points.SequenceEqual(styled.Points), "points");
+        styled.AddPoint(new(34, 91));
+        mask.Align(Transform2D.Identity);
+        Check(clean.Points.SequenceEqual(styled.Points), "live stroke");
+        var erase = rubber.Instantiate<Line2D>();
+        ink.AddChild(erase);
+        ink.AddChild(pen.Instantiate<Line2D>());
+        mask.Align(Transform2D.Identity);
+        Check(surface.GetChildCount() == 3 && surface.GetChild<Line2D>(1).Width == 18 &&
+            surface.GetChild<Line2D>(2).Width == 4, "erase then redraw");
+        Check(styled.Width == 10 && styled.DefaultColor == Colors.Orange && styled.Material != null &&
+            glitter.GetParent() == source, "original skin intact");
+        source.Texture = null;
+        source.AddChild(new Node2D());
         Check(source.VisibilityLayer == 0 && mask.StillNeeded(paper), "mount");
         Check(aperture.MouseFilter == Control.MouseFilterEnum.Ignore && aperture.Modulate == Colors.White, "tint/input");
         foreach (var size in new Vector2I[] { new(1024, 768), new(1920, 1080), new(3440, 1440), new(720, 1280) })
@@ -71,7 +109,7 @@ public partial class MaskTest : Node
         ink.Reparent(other);
         source.Reparent(other);
         source.Visible = true;
-        using var second = new InkMask(source, ink);
+        using var second = new InkMask(source, ink, pen, rubber);
         second.Mount(sky.GetTexture());
         source.VisibilityLayer = 3;
         bool conflict = false;

@@ -1,0 +1,93 @@
+using Godot;
+using static Godot.GodotObject;
+
+namespace OppressiveCombatUI.Modules.StarBrush;
+
+// One local, transparent drawing surface per player. Native lines only supply
+// coordinates and order. Skin shaders, gradients, particles and widths never
+// enter this surface. Erasers replay in order, so later ink can fill a gap.
+internal sealed class StrokeCoverage(SubViewport ink, PackedScene pen, PackedScene rubber) : IDisposable
+{
+    private readonly SubViewport surface = new()
+    {
+        Name = "OCU_StrokeCoverage", Disable3D = true, TransparentBg = true, GuiDisableInput = true,
+        RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled
+    };
+    private readonly List<(Line2D Source, Line2D Copy)> strokes = [];
+    private bool subscribed;
+    private bool changed = true;
+    private bool redrawPending;
+
+    public Texture2D Mount(Node parent)
+    {
+        parent.AddChild(surface);
+        ink.ChildOrderChanged += Invalidate;
+        subscribed = true;
+        return surface.GetTexture();
+    }
+
+    private void Invalidate() => changed = true;
+
+    public void Update()
+    {
+        bool dirty = surface.Size != ink.Size;
+        if (dirty) surface.Size = ink.Size;
+        if (changed)
+        {
+            changed = false;
+            dirty = true;
+            int index = 0;
+            for (int i = 0; i < ink.GetChildCount(); i++)
+            {
+                if (ink.GetChild(i) is not Line2D line || line.IsQueuedForDeletion()) continue;
+                if (index >= strokes.Count || strokes[index].Source != line)
+                {
+                    Trim(index);
+                    var scene = line.SceneFilePath == rubber.ResourcePath ? rubber : pen;
+                    var copy = scene.Instantiate<Line2D>();
+                    copy.Position = Vector2.Zero;
+                    copy.DefaultColor = Colors.White;
+                    copy.Points = line.Points;
+                    surface.AddChild(copy);
+                    strokes.Add((line, copy));
+                }
+                else Sync(index);
+                index++;
+            }
+            Trim(index);
+        }
+        // The game appends points to one active line at the end of each player's list.
+        else if (strokes.Count != 0) dirty |= Sync(strokes.Count - 1);
+
+        // FramePreDraw can run after Godot has submitted this frame's Line2D mesh.
+        // Keep the next render too, then reuse the finished mask while idle.
+        if (dirty || redrawPending) surface.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        redrawPending = dirty;
+    }
+
+    private bool Sync(int index)
+    {
+        var (line, copy) = strokes[index];
+        if (line.GetPointCount() == copy.GetPointCount()) return false;
+        copy.Points = line.Points;
+        return true;
+    }
+
+    private void Trim(int count)
+    {
+        for (int i = strokes.Count - 1; i >= count; i--)
+        {
+            strokes[i].Copy.Hide();
+            strokes[i].Copy.QueueFree();
+            strokes.RemoveAt(i);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (subscribed && IsInstanceValid(ink)) ink.ChildOrderChanged -= Invalidate;
+        subscribed = false;
+        if (IsInstanceValid(surface)) surface.QueueFree();
+        strokes.Clear();
+    }
+}

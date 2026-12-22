@@ -92,8 +92,12 @@ internal sealed class Module : IUiModule
                     player.GetNodeOrNull<SubViewport>(DrawViewport) is not { } ink ||
                     ink.GetChildCount() == 0) continue;
                 var source = player.GetNode<TextureRect>(DrawTexture);
-                if (!source.IsVisibleInTree() || IsMounted(source)) continue;
-                var mask = new InkMask(source, ink);
+                if (!source.IsVisibleInTree() || source.VisibilityLayer == 0 || IsMounted(source)) continue;
+                // Reuse clean game scenes, before character-specific styling runs.
+                var pen = drawings.Get("_lineDrawScene").As<PackedScene>();
+                var rubber = drawings.Get("_lineEraseScene").As<PackedScene>();
+                if (pen == null || rubber == null) throw new InvalidOperationException("无法读取原版画笔或橡皮场景");
+                var mask = new InkMask(source, ink, pen, rubber);
                 masks.Add(mask);
                 mask.Mount(sky.GetTexture());
             }
