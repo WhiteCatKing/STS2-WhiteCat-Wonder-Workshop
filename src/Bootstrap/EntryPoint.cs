@@ -16,7 +16,8 @@ public static class EntryPoint
         if (initialized) return;
         initialized = true;
         var disabled = ReadDisabled();
-        foreach (var (key, create) in ModuleCatalog.Factories)
+        var factories = ModuleCatalog.CreateFactories();
+        foreach (var (key, create) in factories)
         {
             if (disabled.Contains(key))
             {
@@ -34,7 +35,7 @@ public static class EntryPoint
                 Disable(key, error.ToString());
             }
         }
-        GD.Print($"[{Id}] Loaded {Active.Count}/{ModuleCatalog.Factories.Length} UI modules.");
+        GD.Print($"[{Id}] Loaded {Active.Count}/{factories.Length} UI modules.");
     }
 
     private static HashSet<string> ReadDisabled()

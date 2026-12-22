@@ -9,7 +9,8 @@
 | RelicGrid | 本机遗物整理、分支拖动、吸附和收放 | [说明](RelicGrid/README.md) · [入口](RelicGrid/Module.cs) | v0.9.1 |
 | MapUI | 地图右手羽笔与常转齿轮、左手橡皮、中键 0.2 秒换手、可逆动画与出窗沿边跟随 | [说明](MapUI/README.md) · [入口](MapUI/Module.cs) | v0.11.4 |
 | MapRotation | 地图横竖切换、视距标尺、拖动回弹和本机偏好 | [说明](MapRotation/README.md) · [入口](MapRotation/Module.cs) | v0.13.0 |
-| StarBrush | 屏幕星空、蓝紫拖尾和笔迹边缘的持续星尘，沿用原版擦除 | [说明](StarBrush/README.md) · [入口](StarBrush/Module.cs) | v0.15.0 |
+| StarBrush | 屏幕星空、蓝紫拖尾和笔迹边缘的持续星尘，沿用原版擦除 | [说明](StarBrush/README.md) · [入口](StarBrush/Module.cs) | v0.16.0 |
+| BrushSize | 地图画笔粗细、滑槽和实寸预览 | [说明](BrushSize/README.md) · [入口](BrushSize/Module.cs) | v0.16.0 |
 
 ## 目录约定
 
@@ -33,7 +34,7 @@ src/
 ## 接入和移除
 
 1. 用稳定英文名命名代码目录和素材子目录。模块的构造函数不接触游戏状态。在 `Attach(Action<string> disable)` 中挂载。即使只完成部分挂载，`Dispose()` 也应能安全重复调用。
-2. 在 `ModuleCatalog.Factories` 中登记标识和工厂，例如 `("Example", () => new Modules.Example.Module()),`，将 Example 换成实际目录名。入口捕获启动异常。事件回调、场景退出和重连的异常处理由模块负责。
+2. 在 `ModuleCatalog.CreateFactories()` 中登记标识和工厂，例如 `("Example", () => new Modules.Example.Module()),`，将 Example 换成实际目录名。入口捕获启动异常。事件回调、场景退出和重连的异常处理由模块负责。
 3. 记录操作了哪些原版节点和属性、如何恢复。场景退出时释放相关资源，避免缓存已销毁的 Godot 节点。不能用一个模块的加载顺序保证另一个模块正常工作。
 4. 临时移除工厂注册，确认原版 UI 及其余模块可独立工作。删除模块时移除注册、模块目录和专属素材，更新索引。
 5. 各模块自行检查独占节点与挂钩，遵守 [兼容规则](../../AGENTS.md)。发现冲突时停止写入并调用 `disable(原因)`，在绘制或补丁回调内应延迟到安全时点卸载。入口只按注册标识移除这个实例。注册标识同时用作 `disabled-modules.txt` 的逐行开关。

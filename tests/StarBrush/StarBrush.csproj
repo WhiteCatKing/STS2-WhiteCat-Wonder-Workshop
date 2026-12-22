@@ -6,6 +6,8 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Modules/BrushSize/WidthScale.cs" Link="WidthScale.cs" />
+    <Compile Include="../../src/Core/BrushPresentation.cs" Link="BrushPresentation.cs" />
     <Compile Include="../../src/Modules/StarBrush/StrokeCoverage.cs" Link="StrokeCoverage.cs" />
     <Compile Include="../../src/Modules/StarBrush/RiftEffects.cs" Link="RiftEffects.cs" />
     <Compile Include="../../src/Modules/StarBrush/RiftField.cs" Link="RiftField.cs" />

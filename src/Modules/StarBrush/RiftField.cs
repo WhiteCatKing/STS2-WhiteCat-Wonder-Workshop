@@ -6,7 +6,7 @@ namespace OppressiveCombatUI.Modules.StarBrush;
 // emission sites. The game's antialiased coverage still cuts out the sky.
 internal sealed class RiftField
 {
-    private const int Radius = 5;
+    private const int Radius = 2;
     private static readonly int[] Kernel = MakeKernel();
     private readonly int width, height;
     private readonly int[] slots, light;
@@ -35,7 +35,7 @@ internal sealed class RiftField
         for (int x = -Radius; x <= Radius; x++)
         {
             int d = x * x + y * y;
-            weights[i++] = (int)MathF.Round(26 * MathF.Exp(-d / 2f) + 12 * MathF.Exp(-d / 10f));
+            weights[i++] = (int)MathF.Round(30 * MathF.Exp(-d / 1.65f));
         }
         return weights;
     }
@@ -100,7 +100,7 @@ internal sealed class RiftField
             pixels[p] = 49;
             pixels[p + 1] = 153;
             pixels[p + 2] = 255;
-            pixels[p + 3] = (byte)Math.Min(142, light[cell]);
+            pixels[p + 3] = (byte)Math.Min(96, light[cell]);
         }
         Dirty = true;
     }

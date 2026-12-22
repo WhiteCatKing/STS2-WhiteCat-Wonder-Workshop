@@ -1,4 +1,5 @@
 using Godot;
+using OppressiveCombatUI.Core;
 using static Godot.GodotObject;
 
 namespace OppressiveCombatUI.Modules.StarBrush;
@@ -6,7 +7,7 @@ namespace OppressiveCombatUI.Modules.StarBrush;
 // One local, transparent drawing surface per player. Native lines only supply
 // coordinates and order. Skin shaders, gradients, particles and widths never
 // enter this surface. Erasers replay in order, so later ink can fill a gap.
-internal sealed class StrokeCoverage(SubViewport ink, PackedScene pen, PackedScene rubber) : IDisposable
+internal sealed class StrokeCoverage(SubViewport ink, PackedScene pen, PackedScene rubber, BrushPresentation brush) : IDisposable
 {
     private readonly SubViewport surface = new()
     {
@@ -29,9 +30,16 @@ internal sealed class StrokeCoverage(SubViewport ink, PackedScene pen, PackedSce
     private void Invalidate() => changed = true;
 
     private bool first = true;
+    private Func<Line2D, float>? factor;
 
     public void Update(RiftEffects effects)
     {
+        if (factor != brush.WidthFactor)
+        {
+            factor = brush.WidthFactor;
+            Trim(0);
+            first = changed = true;
+        }
         bool dirty = surface.Size != ink.Size;
         bool replay = first || dirty;
         first = false;
@@ -52,6 +60,7 @@ internal sealed class StrokeCoverage(SubViewport ink, PackedScene pen, PackedSce
                     var copy = scene.Instantiate<Line2D>();
                     copy.Position = Vector2.Zero;
                     copy.DefaultColor = Colors.White;
+                    if (scene == pen && factor != null) copy.Width *= factor(line);
                     var points = line.Points;
                     copy.Points = points;
                     if (!replay) effects.Stroke(points, 0, copy.Width, scene == rubber, true);

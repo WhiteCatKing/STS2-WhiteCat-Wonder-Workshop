@@ -1,4 +1,6 @@
 using Godot;
+using OppressiveCombatUI.Modules.BrushSize;
+using OppressiveCombatUI.Core;
 using OppressiveCombatUI.Modules.StarBrush;
 
 public partial class MaskTest : Node
@@ -7,9 +9,19 @@ public partial class MaskTest : Node
     {
         try
         {
+            Check(WidthScale.Position(-1) == 0 && WidthScale.Position(2) == 1 &&
+                WidthScale.Position(.245f) == .25f && WidthScale.At(.25f) == 1 &&
+                WidthScale.At(0) == .375f && WidthScale.At(1) == 6, "slider endpoints and snap");
+            float prev = 0;
+            for (int i = 0; i <= 1000; i++)
+            {
+                float next = WidthScale.At(WidthScale.Position(i / 1000f));
+                Check(next >= prev, "width is monotone");
+                prev = next;
+            }
             VerifyEdges();
             Verify();
-            GD.Print("StarBrush OK: rift edges, saturation, trail, erasing, 4 aspect ratios, 3 zooms, 91 angles, visibility, conflict and cleanup.");
+            GD.Print("StarBrush + BrushSize OK: rift edges, saturation, trail, erasing, 4 aspect ratios, 3 zooms, 91 angles, visibility, conflict and cleanup.");
             GetTree().Quit();
         }
         catch (Exception e) { GD.PrintErr(e); GetTree().Quit(1); }
@@ -81,7 +93,8 @@ public partial class MaskTest : Node
         source.AddChild(glitter);
         glitter.AddChild(new Sprite2D());
         player.AddChild(source);
-        using var mask = new InkMask(source, ink, pen, rubber, e => throw e);
+        var brush = new BrushPresentation();
+        using var mask = new InkMask(source, ink, pen, rubber, e => throw e, brush);
         using var material = ScreenInk.Create(sky.GetTexture());
         mask.Mount(material);
         const VisualShader.Type fragment = VisualShader.Type.Fragment;
@@ -107,6 +120,7 @@ public partial class MaskTest : Node
         var tip = aperture.GetNode<Node2D>("OCU_Trail");
         var rift = aperture.GetNode<Node2D>("OCU_Rift");
         var dust = rift.GetNode<Node2D>("Stardust");
+        var halo = rift.GetNode<Node2D>("Aura");
         Check(!tip.Visible && rift.ShowBehindParent && rift.Scale == new Vector2(2, 2), "history has no trail");
         var clean = surface.GetChild<Line2D>(0);
         Check(clean.Width == 4 && clean.Material == null && clean.DefaultColor == Colors.White, "skin removed");
@@ -116,9 +130,15 @@ public partial class MaskTest : Node
         Check(clean.Points.SequenceEqual(styled.Points), "live stroke");
         Check(tip.Visible, "live trail");
         for (int frame = 1; frame <= 60; frame++) mask.Align(1 + frame / 60d);
-        Check(!tip.Visible && dust.Visible, "trail expires, edge stays active");
-        for (int frame = 1; frame <= 300; frame++) mask.Align(2 + frame / 60d);
-        Check(!tip.Visible && dust.Visible, "edge stays active after original particles expire");
+        Check(!tip.Visible, "trail expires");
+        bool emitted = false;
+        for (int frame = 1; frame <= 300; frame++)
+        {
+            mask.Align(2 + frame / 60d);
+            Check(halo.Visible && halo.SelfModulate.A is > .09f and < .13f, "faint halo throughout pulse");
+            if (frame > 180) emitted |= dust.Visible;
+        }
+        Check(!tip.Visible && emitted, "edge stays active after original particles expire");
         source.FlipH = source.FlipV = true;
         mask.Align(7);
         Check(rift.Scale == -Vector2.One * 2 && tip.Position == source.Size, "flipped canvas");
@@ -156,6 +176,15 @@ public partial class MaskTest : Node
                 Check(aperture.Material == material, "shared field");
             }
         }
+        brush.WidthFactor = line => line == styled ? 3 : 1;
+        mask.Align(9);
+        var copies = surface.GetChildren().OfType<Line2D>().Where(l => !l.IsQueuedForDeletion()).ToArray();
+        Check(copies.Select(l => l.Width).SequenceEqual(new float[] {12,18,4}) && !tip.Visible,
+            "requested size independent of skin and eraser");
+        brush.WidthFactor = null;
+        mask.Align(10);
+        Check(surface.GetChildren().OfType<Line2D>().First(l => !l.IsQueuedForDeletion()).Width == 4,
+            "width module disabled");
         source.Visible = false;
         Check(!mask.StillNeeded(paper), "hidden ink");
         mask.Dispose();
@@ -166,7 +195,7 @@ public partial class MaskTest : Node
         ink.Reparent(other);
         source.Reparent(other);
         source.Visible = true;
-        using var second = new InkMask(source, ink, pen, rubber, e => throw e);
+        using var second = new InkMask(source, ink, pen, rubber, e => throw e, brush);
         second.Mount(material);
         source.VisibilityLayer = 3;
         bool conflict = false;

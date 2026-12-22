@@ -1,14 +1,15 @@
 using Godot;
+using OppressiveCombatUI.Core;
 using static Godot.GodotObject;
 
 namespace OppressiveCombatUI.Modules.StarBrush;
 
 // Mask the whole original presentation branch, including child effects, without
 // detaching it or changing any of the skin's materials or callbacks.
-internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene pen, PackedScene rubber, Action<Exception> fail) : IDisposable
+internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene pen, PackedScene rubber, Action<Exception> fail, BrushPresentation brush) : IDisposable
 {
     private readonly RiftEffects effects = new(fail);
-    private readonly StrokeCoverage coverage = new(ink, pen, rubber);
+    private readonly StrokeCoverage coverage = new(ink, pen, rubber, brush);
     public TextureRect Source => source;
     private readonly Node parent = source.GetParent();
     private readonly uint originalLayer = source.VisibilityLayer;

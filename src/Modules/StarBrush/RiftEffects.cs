@@ -5,11 +5,11 @@ namespace OppressiveCombatUI.Modules.StarBrush;
 
 internal sealed class RiftEffects(Action<Exception> fail) : IDisposable
 {
-    private const int MaxSparks = 200, MaxTrail = 144;
+    private const int MaxSparks = 6, MaxTrail = 144;
     private const double TrailLife = .32;
     private readonly record struct Drop(Vector2 Position, double Born);
     private readonly record struct Spark(int From, int To, Vector2 Origin, Vector2 Normal,
-        double Born, float Life, float Distance, float Radius, float Phase, bool Flare);
+        double Born, float Life, float Distance, float Radius, float Phase);
 
     private readonly Random random = new();
     private readonly List<Spark> sparks = new(MaxSparks);
@@ -102,7 +102,7 @@ internal sealed class RiftEffects(Action<Exception> fail) : IDisposable
         // Submit the halo with the Line2D mesh, never one frame ahead of the ink.
         if (field.Dirty) halo.QueueRedraw();
         halo.Visible = field.Count != 0;
-        halo.SelfModulate = new Color(1, 1, 1, .87f + .10f * Sin((float)(now % 4) * Tau / 4));
+        halo.SelfModulate = new Color(1, 1, 1, .11f + .016f * Sin((float)(now % 4) * Tau / 4));
         while (trail.TryPeek(out var head) && now - head.Born >= TrailLife) trail.Dequeue();
         tip.Visible = trail.Count > 0;
         if (tip.Visible) tip.QueueRedraw();
@@ -114,7 +114,7 @@ internal sealed class RiftEffects(Action<Exception> fail) : IDisposable
         }
 
         // Bound both emission and retries. A filled sheet has no internal edges.
-        carry += dt * Math.Clamp(field.Count * .17f, 5, MaxSparks);
+        carry += dt * Math.Clamp(field.Count * .0035f, 1.2f, 4f);
         int requested = (int)carry;
         carry -= requested;
         for (int i = 0; i < requested && field.Count > 0 && sparks.Count < MaxSparks; i++)
@@ -122,7 +122,7 @@ internal sealed class RiftEffects(Action<Exception> fail) : IDisposable
             if (!field.Edge(random, out int from, out int to, out var p, out var normal)) continue;
             float q = random.NextSingle();
             sparks.Add(new(from, to, p, normal, now, .64f + .73f * random.NextSingle(),
-                8 + 21 * random.NextSingle(), .68f + .95f * q, random.NextSingle() * Tau, q > .88f));
+                3 + 5 * random.NextSingle(), .35f + .34f * q, random.NextSingle() * Tau));
         }
         motes.Visible = sparks.Count > 0;
         if (motes.Visible) motes.QueueRedraw();
@@ -154,15 +154,10 @@ internal sealed class RiftEffects(Action<Exception> fail) : IDisposable
                 float light = Mathf.SmoothStep(0, .16f, t) * (1 - Mathf.SmoothStep(.36f, 1, t));
                 float travel = t * (1.5f - .5f * t);
                 var p = s.Origin + s.Normal * (travel * s.Distance)
-                    + s.Normal.Orthogonal() * (3.5f * t * Sin(s.Phase + t * 4));
+                    + s.Normal.Orthogonal() * (1.5f * t * Sin(s.Phase + t * 4));
                 float r = s.Radius * (1.26f - .46f * t);
-                var tint = new Color(.12f + .085f * Sin(s.Phase), .64f, 1, light * .57f);
-                Glow(motes, p, 4*r, 4*r, tint);
-                Glow(motes, p, r, r, new(.49f, .88f, 1, light));
-                if (!s.Flare) continue;
-                tint.A = light * .78f;
-                Glow(motes, p, 3.3f*r, .48f, tint);
-                Glow(motes, p, .48f, 3.3f*r, tint);
+                Glow(motes, p, r * 2, r * 2, new(.16f, .54f, 1, light * .12f));
+                Glow(motes, p, r, r, new(.48f, .83f, 1, light * .42f));
             }
         }
         catch (Exception error) { fail(error); }
