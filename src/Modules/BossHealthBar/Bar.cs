@@ -3,6 +3,8 @@ using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Settings;
 
 namespace OppressiveCombatUI.Modules.BossHealthBar;
 
@@ -63,6 +65,13 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
     };
     private bool dead;
     private bool numbers;
+    private Tween? fade;
+    // The stock UI waits another half second before fading. Keep it suppressed
+    // until restoring its visibility layers cannot flash a second bar at the feet.
+    public bool Finished => dead && !view.Visible &&
+        (!GodotObject.IsInstanceValid(native) || !native.IsVisibleInTree() ||
+         native.GetParent() is not CanvasItem display || display.Modulate.A <= .001f);
+    public NCreature Node { get; } = node;
     public bool NeedsNewPhase => dead && boss.IsAlive && boss.Monster is TestSubject;
     public Creature Enemy => boss;
     public int Weight { get; } = Math.Max(1, boss.MaxHp);
@@ -122,9 +131,10 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
     private Rect2 lastBox;
     private int lastHp = -1, lastMax = -1;
 
-    public float Layout(Rect2 box, bool alive)
+    public float Layout(Rect2 box, bool retained)
     {
         if (disposed) return box.End.Y;
+        bool alive = retained && boss.IsAlive;
         if (alive)
         {
             if (palette.TakenOver)
@@ -132,7 +142,8 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
             shield.Apply();
             buffs.Apply();
             intents.Apply();
-            numbers = boss.HpDisplay.ShowsNumbers();
+            numbers = boss.HpDisplay.ShowsNumbers() ||
+                (boss.Monster is WaterfallGiant && boss.HpDisplay == HpDisplay.InfiniteWithoutNumbers);
         }
         if (dead == alive)
         {
@@ -141,13 +152,10 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
             health.AddThemeColorOverride("font_color", dead ? Colors.LightGray : Colors.White);
             Redraw();
         }
-        // Don't show a corpse between successive phases of a single enemy.
-        bool visible = alive || boss.Monster is not (TestSubject or PhrogParasite);
-        if (view.Visible != visible) view.Visible = visible;
-        bool show = numbers && visible;
-        if (health.Visible != show) health.Visible = show;
+        UpdateFade(!alive && (!retained || boss.Monster is TestSubject or PhrogParasite or WaterfallGiant));
+        if (health.Visible != numbers) health.Visible = numbers;
         int hp = alive ? boss.CurrentHp : 0;
-        bool changed = show && (hp != lastHp || boss.MaxHp != lastMax);
+        bool changed = numbers && (hp != lastHp || boss.MaxHp != lastMax);
         if (changed)
         {
             lastHp = hp;
@@ -166,6 +174,32 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         }
         halo?.Update(box, alive);
         return powers.Layout(view, box, alive);
+    }
+
+    private void UpdateFade(bool retiring)
+    {
+        if (!retiring)
+        {
+            if (fade != null)
+            {
+                if (fade.IsValid()) fade.Kill();
+                fade = null;
+                view.Modulate = Colors.White;
+            }
+            if (!view.Visible) view.Show();
+            return;
+        }
+        if (!view.Visible || fade != null) return;
+        if (SaveManager.Instance.PrefsSave.FastMode == FastModeType.Instant)
+        {
+            view.Hide();
+            return;
+        }
+        // NCreatureStateDisplay.AnimateOutSimple, without its initial hold.
+        fade = view.CreateTween();
+        fade.TweenProperty(view, "modulate:a", 0f, .5)
+            .SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Expo);
+        fade.TweenCallback(Callable.From(view.Hide));
     }
 
     private float Ratio() => Math.Clamp((float)boss.CurrentHp / Math.Max(1, boss.MaxHp), 0, 1);
@@ -214,6 +248,7 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
     {
         if (disposed) return;
         disposed = true;
+        if (fade?.IsValid() == true) fade.Kill();
         boss.CurrentHpChanged -= Changed;
         boss.MaxHpChanged -= Rescale;
         RenderingServer.FramePreDraw -= BeforeDraw;

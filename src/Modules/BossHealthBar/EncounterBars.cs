@@ -18,8 +18,17 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, Action<
         ZAsRelative = false,
         ZIndex = -7
     };
-    private readonly Dictionary<Creature, Bar> slots = [];
-    private readonly List<Bar[]> rows = [];
+    // Row geometry outlives the UI. An empty slot still contributes its original weight and gap.
+    private sealed class Slot(Bar bar)
+    {
+        public readonly Creature Enemy = bar.Enemy;
+        public readonly int Weight = bar.Weight;
+        public readonly float Center = bar.Center;
+        public readonly bool Secondary = bar.Secondary;
+        public Bar? Display = bar;
+    }
+    private readonly Dictionary<Creature, Slot> slots = [];
+    private readonly List<Slot[]> rows = [];
     private SceneTree? tree;
     private bool disposed;
 
@@ -34,33 +43,42 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, Action<
         tree.ProcessFrame += Tick;
     }
 
-    private bool Living(Bar bar) => bar.Enemy.IsAlive && state.Enemies.Contains(bar.Enemy);
+    // CreatureNodes excludes sprites already handed off to the death animation.
+    private bool Retained(Slot slot) => slot.Display is { } bar && state.Enemies.Contains(slot.Enemy) &&
+        GodotObject.IsInstanceValid(bar.Node) && room.CreatureNodes.Contains(bar.Node);
 
     private void SyncEnemies()
     {
-        // Test Subject changes form on the same Creature. Rebind only after its next life begins.
-        if (slots.Count == 1 && rows[0][0].NeedsNewPhase) ClearWave();
-        List<Bar>? newcomers = null;
+        List<Slot>? newcomers = null;
         var enemies = state.Enemies;
         for (int i = 0; i < enemies.Count; ++i)
         {
             var enemy = enemies[i];
-            if (slots.ContainsKey(enemy) || !enemy.IsAlive || enemy.MaxHp <= 0) continue;
+            if (!enemy.IsAlive || enemy.MaxHp <= 0) continue;
+            slots.TryGetValue(enemy, out var slot);
+            if (slot?.Display is { NeedsNewPhase: false } && Retained(slot)) continue;
             // A creature may enter combat state before its visual nodes are in the tree.
             var node = room.GetCreatureNode(enemy);
-            if (node == null || !node.IsNodeReady() || !node.IsVisibleInTree()) continue;
+            if (!GodotObject.IsInstanceValid(node) || !node!.IsNodeReady() || !node.IsVisibleInTree()) continue;
             var display = node.GetNodeOrNull<NCreatureStateDisplay>("%HealthBar");
             var native = display?.GetNodeOrNull<NHealthBar>("%HealthBar");
             var powers = display?.GetNodeOrNull<NPowerContainer>("%PowerContainer");
             if (powers == null || native == null || native.GetNodeOrNull<Control>("%BlockContainer") == null)
                 throw new InvalidOperationException("Native enemy UI was replaced or is incomplete");
 
-            // A fresh wave replaces the defeated roster. A death alone never changes the grid.
-            if (newcomers == null && slots.Count > 0 && !slots.Values.Any(Living)) ClearWave();
+            // A mod can bring the same creature back even after its previous UI was released.
+            if (slot == null && newcomers == null && slots.Count > 0 && !slots.Values.Any(Retained))
+                ClearWave();
+            slot?.Display?.Dispose();
             var bar = new Bar(root, enemy, node, native, powers, Fail);
-            slots.Add(enemy, bar);
+            if (slot == null)
+            {
+                slot = new Slot(bar);
+                slots.Add(enemy, slot);
+                (newcomers ??= []).Add(slot);
+            }
+            else slot.Display = bar;
             bar.Mount();
-            (newcomers ??= []).Add(bar);
         }
         if (newcomers == null) return;
 
@@ -88,11 +106,17 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, Action<
                 float total = 0;
                 foreach (var bar in row) total += bar.Weight;
                 float x = frame.Position.X, bottom = y;
-                foreach (var bar in row)
+                foreach (var slot in row)
                 {
-                    var box = new Rect2(x, y, usable * (bar.Weight / total), frame.Size.Y);
-                    bottom = Math.Max(bottom, bar.Layout(box, Living(bar)));
+                    var box = new Rect2(x, y, usable * (slot.Weight / total), frame.Size.Y);
                     x = box.End.X + gap;
+                    if (slot.Display is not { } bar) continue;
+                    bottom = Math.Max(bottom, bar.Layout(box, Retained(slot)));
+                    if (bar.Finished)
+                    {
+                        bar.Dispose();
+                        slot.Display = null;
+                    }
                 }
                 y = bottom + frame.Size.Y * .21f;
             }
@@ -110,9 +134,9 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, Action<
 
     private void ClearWave()
     {
-        foreach (var bar in slots.Values)
+        foreach (var slot in slots.Values)
         {
-            try { bar.Dispose(); }
+            try { slot.Display?.Dispose(); }
             catch (Exception e) { GD.PrintErr($"[OppressiveCombatUI] Bar cleanup: {e}"); }
         }
         slots.Clear();

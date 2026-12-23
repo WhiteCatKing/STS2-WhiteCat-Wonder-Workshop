@@ -23,6 +23,11 @@ Expect(240, 0, 1, 1, default);
 Expect(0, 100, 1, 1, default);
 Expect(int.MaxValue, int.MaxValue, 0, int.MaxValue - 1, new(2021, 2022, 2022));
 
+// Waterfall Giant's final phase still uses a finite HP pool.
+Expect(999_999_999, 999_999_999, 0, 0, new(0, 2022, 2022));
+Expect(999_999_999, 999_999_922, 0, 0, new(0, 2022, 2022));
+Expect(999_999_999, 500_000_000, 0, 0, new(0, 1011, 1011));
+
 int count = 0;
 foreach (int width in new[] { 1, 2, 3, 37, 379, 1009, 1514, 2022, 3028 })
 foreach (int max in new[] { 3, 66, 240, 999 })
@@ -45,4 +50,4 @@ foreach (int doom in new[] { 0, 1, hp / 4, hp - poison - 1, hp - poison, hp + 1 
     }
     count++;
 }
-Console.WriteLine($"BossHealthBar OK: 11 targeted cases and {count} boundary checks");
+Console.WriteLine($"BossHealthBar OK: 14 targeted cases and {count} boundary checks");
