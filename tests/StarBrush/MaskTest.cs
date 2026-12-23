@@ -20,6 +20,7 @@ public partial class MaskTest : Node
                 prev = next;
             }
             VerifyPeers();
+            if (OperatingSystem.IsWindows()) VerifyLocalPeers();
             Verify();
             GD.Print("StarBrush + BrushSize OK: per-author switching, dots, solid caps, trail, erasing, 4 aspect ratios, 3 zooms, 91 angles, visibility, conflict and cleanup.");
             GetTree().Quit();
@@ -69,6 +70,29 @@ public partial class MaskTest : Node
         a.Update(11, true, 300);
         b.Update(11, true, 500);
         Check(b.RemoteEnabled(1), "rejoin");
+    }
+
+    private static void VerifyLocalPeers()
+    {
+        string room = Guid.NewGuid().ToString();
+        using var host = new LocalBrushFlags(room, [1, 1000, 2000], 1);
+        using var other = new LocalBrushFlags(room + "-other", [1, 1000, 2000], 2000);
+        host.Update(true, 0);
+        other.Update(true, 0);
+        using (var guest = new LocalBrushFlags(room, [2000, 1000, 1], 1000))
+        {
+            guest.Update(true, 0);
+            Check(host.RemoteEnabled(1000) && guest.RemoteEnabled(1), "both using stars");
+            Check(!host.RemoteEnabled(2000) && !other.RemoteEnabled(1), "unmodded and different rooms");
+            guest.Update(false, 200);
+            host.Update(true, 200);
+            Check(!host.RemoteEnabled(1000) && guest.RemoteEnabled(1), "guest native");
+            host.Update(false, 400);
+            guest.Update(true, 400);
+            Check(host.RemoteEnabled(1000) && !guest.RemoteEnabled(1), "host native");
+        }
+        host.Update(true, 600);
+        Check(!host.RemoteEnabled(1000), "guest exited");
     }
 
     void Verify()
