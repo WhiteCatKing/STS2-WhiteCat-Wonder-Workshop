@@ -79,7 +79,10 @@ internal sealed class ForegroundPalette : IDisposable
 
     public void Refresh(Control view, Creature enemy)
     {
-        if (end <= start) return;
+        // The native fill nodes may exit separately. Layout still checks for live UI conflicts.
+        static bool Ready(Control part) => GodotObject.IsInstanceValid(part) &&
+            part.IsInsideTree() && !part.IsQueuedForDeletion();
+        if (end <= start || !Ready(life) || !Ready(poison) || !Ready(doom)) return;
         // Canvas coordinates can be 1920 wide even on a 2560-pixel target.
         // Snap both outside edges first, then split that exact raster span.
         var output = view.GetViewport().GetFinalTransform() * view.GetGlobalTransformWithCanvas();

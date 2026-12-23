@@ -109,8 +109,12 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         if (disposed) return;
         try
         {
-            block.Place(view, lastBox, !dead);
-            if (!dead) palette.Refresh(view, boss);
+            // A split or room change can free the native UI after Layout in this same frame.
+            if (!GodotObject.IsInstanceValid(view) || !view.IsInsideTree() || view.IsQueuedForDeletion() ||
+                !GodotObject.IsInstanceValid(native) || !native.IsInsideTree() || native.IsQueuedForDeletion()) return;
+            bool alive = !dead && boss.IsAlive;
+            block.Place(view, lastBox, alive);
+            if (alive) palette.Refresh(view, boss);
         }
         catch (Exception e) { fail(e); }
     }
