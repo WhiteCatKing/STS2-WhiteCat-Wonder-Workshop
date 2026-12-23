@@ -2,7 +2,7 @@
 
 《杀戮尖塔 2》的本地界面 Mod。各模块独立开发。星空开关可在支持它的 Steam 队友间共享，真人联机兼容性尚待实测。
 
-**v0.18.0**　[进场白字](src/Modules/EncounterIntro/README.md) 在 Boss、精英和盛碗虫（石）登场时自动播放。白字伴随冲击声出现，约 2.1 秒后淡出，不接收点击或手柄焦点。原版和模组遭遇按游戏语言取名。萨卡兹字体来自罗醭坦的 [EndfieldByButan](https://github.com/lhclbt/Endfield_Font)，限非商业使用。
+**v0.18.1**　[进场白字](src/Modules/EncounterIntro/README.md) 在 Boss、精英和盛碗虫（石）登场时替换“战斗开始”。白字伴随冲击声出现，约 2.1 秒后淡出，不接收点击或手柄焦点。原版和模组遭遇按游戏语言取名。萨卡兹字体来自罗醭坦的 [EndfieldByButan](https://github.com/lhclbt/Endfield_Font)，限非商业使用。
 
 [笔刷粗细](src/Modules/BrushSize/README.md) 在地图左下角扫帚右边。左键展开横向滑槽，右键恢复到四分之一处的默认粗细。向左拖细、向右拖粗，笔尖位于滑槽上方，右侧预览圆框在所有角色和皮肤间保持同样的大小和位置。笔尖按实际大小显示，超出圆框的部分裁掉。只影响本机接下来画的线，读档后旧线按默认粗细显示。关闭星潮后仍可调节角色画笔。
 

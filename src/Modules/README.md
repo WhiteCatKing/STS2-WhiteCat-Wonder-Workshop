@@ -4,7 +4,7 @@
 
 | 模块 | UI 范围 | 入口与说明 | 状态 |
 | --- | --- | --- | --- |
-| EncounterIntro | Boss、精英与盛碗虫（石）的多语言进场白字、底影与冲击声 | [说明](EncounterIntro/README.md) · [入口](EncounterIntro/Module.cs) | v0.18.0 |
+| EncounterIntro | Boss、精英与盛碗虫（石）的多语言白字替换开场提示，保留底影与冲击声 | [说明](EncounterIntro/README.md) · [入口](EncounterIntro/Module.cs) | v0.18.1 |
 | BossHealthBar | Boss 和精英分段血条、按血量分色、死亡淡出、原位复活与流动金框 | [说明](BossHealthBar/README.md) · [入口](BossHealthBar/Module.cs) | v0.17.8 |
 | MonsterHitSound | 敌方伤害跳字音效 | [说明](MonsterHitSound/README.md) · [入口](MonsterHitSound/Module.cs) | v0.8.0 |
 | RelicGrid | 本机遗物整理、分支拖动、吸附和收放 | [说明](RelicGrid/README.md) · [入口](RelicGrid/Module.cs) | v0.17.5 |

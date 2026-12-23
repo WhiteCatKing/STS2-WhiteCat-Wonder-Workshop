@@ -26,6 +26,9 @@ internal sealed class Module : IUiModule
     private string? language;
     private ulong started;
     private ulong? revealed;
+    private NCombatStartBanner? banner;
+    private Control? originalLabel;
+    private uint originalMask;
 
     public void Attach(Action<string> disable)
     {
@@ -60,7 +63,34 @@ internal sealed class Module : IUiModule
             revealed = null;
             started = Time.GetTicksMsec();
             tree = room.GetTree();
+            room.ChildEnteredTree += RoomChildEntered;
             tree.ProcessFrame += Tick;
+            // Other mods can create the banner before our CombatBegan subscriber runs.
+            foreach (var child in room.GetChildren())
+                if (child is NCombatStartBanner) RoomChildEntered(child);
+        }
+        catch (Exception ex) { disable?.Invoke(ex.ToString()); }
+    }
+
+    private void RoomChildEntered(Node child)
+    {
+        try
+        {
+            // The native banner also schedules the turn notice, audio and background.
+            // Keep it running. Only mask its text, once our own resources are ready.
+            if (child is NPlayerTurnBanner && banner != null)
+            {
+                Clear();
+                return;
+            }
+            if (child is not NCombatStartBanner start || start == banner) return;
+            var label = start.GetNodeOrNull<Control>("Label");
+            if (banner != null || label == null || !label.Visible || label.VisibilityLayer == 0)
+                throw new InvalidOperationException("Battle start text already replaced or missing");
+            banner = start;
+            originalLabel = label;
+            originalMask = label.VisibilityLayer;
+            label.VisibilityLayer = 0;
         }
         catch (Exception ex) { disable?.Invoke(ex.ToString()); }
     }
@@ -95,19 +125,23 @@ internal sealed class Module : IUiModule
                 throw new InvalidOperationException("Encounter intro was reparented");
             if (language != LocManager.Instance.Language) Refresh();
             var now = Time.GetTicksMsec();
+            if (originalLabel != null && (!GodotObject.IsInstanceValid(originalLabel) ||
+                originalLabel.GetParent() != banner || originalLabel.VisibilityLayer != 0))
+                throw new InvalidOperationException("Battle start text changed ownership");
             bool firstFrame = revealed == null;
             if (firstFrame)
             {
-                // The game chains the first player-turn notice after the battle banner.
-                // Let both finish without hiding them or awaiting the combat action queue.
-                ulong elapsed = now - started;
-                if (elapsed < Motion.DelayMs) return;
-                if (elapsed < Motion.LimitMs && HasNotice(room)) return;
+                if (now - started < Motion.DelayMs) return;
                 revealed = now;
             }
             var frame = Motion.At((now - revealed!.Value) / 1000f);
-            if (frame.Finished) { Clear(); return; }
-            if (frame.Opacity <= 0) return;
+            if (frame.Finished)
+            {
+                // Leave the mask in place through the last few frames of the original fade.
+                lettering.Visible = false;
+                if (originalLabel == null || originalLabel.Modulate.A < .001f) Clear();
+                return;
+            }
             var rect = lettering.GetViewportRect();
             lettering.Position = rect.GetCenter();
             lettering.Scale = frame.Scale * Vector2.One * Math.Min(rect.Size.X / 1920, rect.Size.Y / 1080);
@@ -123,17 +157,6 @@ internal sealed class Module : IUiModule
         catch (Exception ex) { disable?.Invoke(ex.ToString()); }
     }
 
-    private static bool HasNotice(NCombatRoom room)
-    {
-        for (int i = 0; i < room.GetChildCount(); i++)
-        {
-            var child = room.GetChild(i);
-            if (child is NCombatStartBanner or NPlayerTurnBanner && ((Control)child).IsVisibleInTree())
-                return true;
-        }
-        return false;
-    }
-
     private void Draw()
     {
         try { artwork?.Paint(lettering!); }
@@ -146,6 +169,11 @@ internal sealed class Module : IUiModule
     {
         if (tree != null) tree.ProcessFrame -= Tick;
         tree = null;
+        if (GodotObject.IsInstanceValid(room)) room.ChildEnteredTree -= RoomChildEntered;
+        if (GodotObject.IsInstanceValid(originalLabel) && originalLabel.GetParent() == banner &&
+            originalLabel.VisibilityLayer == 0) originalLabel.VisibilityLayer = originalMask;
+        originalLabel = null;
+        banner = null;
         combat = null;
         if (GodotObject.IsInstanceValid(lettering)) lettering.Draw -= Draw;
         if (GodotObject.IsInstanceValid(layer))

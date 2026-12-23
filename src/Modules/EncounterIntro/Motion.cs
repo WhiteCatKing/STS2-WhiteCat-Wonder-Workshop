@@ -2,7 +2,7 @@ namespace OppressiveCombatUI.Modules.EncounterIntro;
 
 internal readonly record struct Motion(float Scale, float Opacity, bool Finished)
 {
-    internal const ulong DelayMs = 2400, LimitMs = 5400;
+    internal const ulong DelayMs = 300;
 
     // Real time, independent of game speed, transitions and the action queue.
     internal static Motion At(float t)
