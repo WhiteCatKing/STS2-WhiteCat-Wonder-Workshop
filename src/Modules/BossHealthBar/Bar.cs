@@ -70,7 +70,6 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
     public bool Secondary { get; } = boss.Monster is KinFollower or TorchHeadAmalgam || boss.IsSecondaryEnemy;
     private readonly ForegroundPalette palette = new();
     private readonly PixelBar art = new();
-    private float fraction;
     private readonly List<Hit> hits = [];
 
     internal sealed class Hit(float before, float after)
@@ -87,7 +86,7 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         art.Load();
         parent.AddChild(view);
         view.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        fraction = Ratio();
+
         view.Draw += Paint;
         view.Resized += Redraw;
         view.TreeExiting += Dispose;
@@ -96,7 +95,7 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         powers.Mount();
 
         palette.Mount(view, native);
-        RenderingServer.FramePreDraw += PositionBlock;
+        RenderingServer.FramePreDraw += BeforeDraw;
         halo?.Mount(view);
         view.AddChild(health);
         health.AddThemeFontOverride("font", native.GetNode<Label>("%HpLabel").GetThemeFont("font"));
@@ -105,10 +104,14 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         Redraw();
     }
 
-    private void PositionBlock()
+    private void BeforeDraw()
     {
         if (disposed) return;
-        try { block.Place(view, lastBox, !dead); }
+        try
+        {
+            block.Place(view, lastBox, !dead);
+            if (!dead) palette.Refresh(view, boss);
+        }
         catch (Exception e) { fail(e); }
     }
 
@@ -131,7 +134,6 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         {
             dead = !alive;
             hits.Clear();
-            fraction = Ratio();
             health.AddThemeColorOverride("font_color", dead ? Colors.LightGray : Colors.White);
             Redraw();
         }
@@ -165,12 +167,7 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
     private float Ratio() => Math.Clamp((float)boss.CurrentHp / Math.Max(1, boss.MaxHp), 0, 1);
     private void Redraw() { if (!disposed) view.QueueRedraw(); }
 
-    private void Rescale(int oldMax, int newMax)
-    {
-        if (disposed) return;
-        fraction = Ratio();
-        Redraw();
-    }
+    private void Rescale(int oldMax, int newMax) => Redraw();
 
     private void Changed(int oldValue, int newValue)
     {
@@ -178,7 +175,7 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         try
         {
             var before = Math.Clamp((float)oldValue / Math.Max(1, boss.MaxHp), 0, 1);
-            fraction = Ratio();
+            var fraction = Ratio();
             if (before == fraction || oldValue <= 0 || newValue <= 0) { Redraw(); return; }
             var hit = new Hit(before, fraction);
             hits.Add(hit);
@@ -204,7 +201,7 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         {
             if (!lastBox.HasArea()) return;
             if (dead) PixelBar.DrawDead(view, lastBox);
-            else art.Draw(view, lastBox, fraction, hits, palette);
+            else art.Draw(view, lastBox, hits, palette);
         }
         catch (Exception error) { fail(error); }
     }
@@ -215,7 +212,7 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         disposed = true;
         boss.CurrentHpChanged -= Changed;
         boss.MaxHpChanged -= Rescale;
-        RenderingServer.FramePreDraw -= PositionBlock;
+        RenderingServer.FramePreDraw -= BeforeDraw;
         shield.Restore();
         block.Restore();
         buffs.Restore();

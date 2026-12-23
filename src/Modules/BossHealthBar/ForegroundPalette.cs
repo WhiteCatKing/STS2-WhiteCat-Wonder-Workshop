@@ -1,9 +1,11 @@
 using Godot;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 
 namespace OppressiveCombatUI.Modules.BossHealthBar;
 
-/// <summary>Sample the game's composed foreground without reading pixels back to the CPU.</summary>
+/// <summary>Use native tints and numeric bounds. Only extension overlays need the offscreen canvas.</summary>
 internal sealed class ForegroundPalette : IDisposable
 {
     private readonly SubViewport swatch = new()
@@ -18,20 +20,27 @@ internal sealed class ForegroundPalette : IDisposable
     };
     private readonly Shader shader = new();
     private readonly ShaderMaterial material = new();
-    private Control? container, foreground, delayed;
-    private uint containerLayer, delayedLayer;
+    private Control? container, foreground;
+    private readonly Dictionary<Control, uint> layers = [];
+    private Control life = null!, poison = null!, doom = null!;
+    private NHealthBar nativeBar = null!;
+    private float start, end;
+    private (int Left, int Width, HealthSegments Edges, Color Life, Color Poison, Color Doom)? previous;
     private bool routed;
     public bool TakenOver => routed && GodotObject.IsInstanceValid(container) &&
-        (container.VisibilityLayer != 0 || !container.Visible ||
-         (GodotObject.IsInstanceValid(delayed) && delayed.VisibilityLayer != 0) ||
+        (!container.Visible || layers.Keys.Any(item => !GodotObject.IsInstanceValid(item) || item.VisibilityLayer != 0) ||
          (GodotObject.IsInstanceValid(foreground) &&
           (foreground.GetParent() != container || !foreground.Visible)));
 
     public void Mount(Control view, NHealthBar native)
     {
+        nativeBar = native;
+        life = native.GetNode<Control>("%HpForeground");
+        poison = native.GetNode<Control>("%PoisonForeground");
+        doom = native.GetNode<Control>("%DoomForeground");
         container = native.HpBarContainer;
         foreground = native.GetNode<Control>("%HpForegroundContainer");
-        delayed = native.GetNode<Control>("%HpMiddleground");
+        var delayed = native.GetNode<Control>("%HpMiddleground");
         if (foreground.GetParent() != container || !foreground.IsInsideTree() ||
             !container.Visible || !foreground.Visible || container.VisibilityLayer == 0 || foreground.VisibilityLayer == 0)
             throw new InvalidOperationException("Unsupported health bar hierarchy");
@@ -44,28 +53,51 @@ internal sealed class ForegroundPalette : IDisposable
         UpdateTransform();
         foreground.ItemRectChanged += UpdateTransform;
 
-        // Only the rendering parent changes. Scene paths, anchors, game callbacks and
-        // injected children all stay on the original nodes. Keep block and hitbox intact.
-        containerLayer = container.VisibilityLayer;
-        delayedLayer = delayed.VisibilityLayer;
+        // Exclude native padding and corners from the extension pass without
+        // changing node paths, layout, mod hooks, or the game's Visible flags.
+        foreach (Control part in new[] { container, delayed, life, poison, doom })
+        {
+            layers.Add(part, part.VisibilityLayer);
+            part.VisibilityLayer = 0;
+        }
         routed = true;
-        container.VisibilityLayer = 0;
-        delayed.VisibilityLayer = 0;
         RenderingServer.CanvasItemSetParent(foreground.GetCanvasItem(), swatch.World2D.Canvas);
     }
 
     private void UpdateTransform()
     {
         if (foreground == null || foreground.Size.X <= 0 || foreground.Size.Y <= 0) return;
-        // Measure the native tip in source pixels, independent of this slot's width.
-        material.SetShaderParameter("tip", Math.Min(.02f, 3f / foreground.Size.X));
         var scale = (Vector2)swatch.Size / foreground.Size;
         swatch.CanvasTransform = Transform2D.Identity.Scaled(scale) * foreground.GetTransform().AffineInverse();
     }
 
-    public void SetRange(float start, float width, float hp)
+    public void SetRange(float left, float width)
     {
-        material.SetShaderParameter("bar", new Vector3(start, width, hp));
+        start = left;
+        end = left + width;
+    }
+
+    public void Refresh(Control view, Creature enemy)
+    {
+        if (end <= start) return;
+        // Canvas coordinates can be 1920 wide even on a 2560-pixel target.
+        // Snap both outside edges first, then split that exact raster span.
+        var output = view.GetViewport().GetFinalTransform() * view.GetGlobalTransformWithCanvas();
+        int Pixel(float x) => Mathf.RoundToInt(output.Origin.X + x * output.X.X);
+        int left = Pixel(start);
+        int pixelWidth = Math.Max(1, Pixel(end) - left);
+        int damage = poison.Visible ? Module.PoisonPreview(nativeBar) ?? enemy.GetPowerAmount<PoisonPower>() : 0;
+        int amount = doom.Visible ? enemy.GetPowerAmount<DoomPower>() : 0;
+        var edges = HealthSegments.Measure(pixelWidth, enemy.MaxHp, enemy.CurrentHp, damage, amount);
+        static Color Tint(Control part) => part.SelfModulate * part.Modulate;
+        var state = (left, pixelWidth, edges, Life: Tint(life), Poison: Tint(poison), Doom: Tint(doom));
+        if (previous == state) return;
+        previous = state;
+        material.SetShaderParameter("bar", new Vector2(left, pixelWidth));
+        material.SetShaderParameter("edges", new Vector3(edges.DoomEnd, edges.PoisonStart, edges.HpEnd));
+        material.SetShaderParameter("life_tint", state.Life);
+        material.SetShaderParameter("poison_tint", state.Poison);
+        material.SetShaderParameter("doom_tint", state.Doom);
     }
 
     public void Dispose()
@@ -77,8 +109,9 @@ internal sealed class ForegroundPalette : IDisposable
                 foreground.IsInsideTree() && foreground.GetParent() == container)
                 RenderingServer.CanvasItemSetParent(foreground.GetCanvasItem(), container.GetCanvasItem());
         }
-        if (routed && GodotObject.IsInstanceValid(container) && container.VisibilityLayer == 0) container.VisibilityLayer = containerLayer;
-        if (routed && GodotObject.IsInstanceValid(delayed) && delayed.VisibilityLayer == 0) delayed.VisibilityLayer = delayedLayer;
+        foreach (var (item, layer) in layers)
+            if (GodotObject.IsInstanceValid(item) && item.VisibilityLayer == 0) item.VisibilityLayer = layer;
+        layers.Clear();
         if (GodotObject.IsInstanceValid(swatch)) swatch.QueueFree();
         material.Dispose();
         shader.Dispose();
@@ -87,51 +120,29 @@ internal sealed class ForegroundPalette : IDisposable
     private const string PaletteShader = """
         shader_type canvas_item;
         uniform sampler2D palette : filter_nearest, repeat_disable;
-        uniform vec3 bar;
-        uniform float tip;
-        varying float local_x;
-        void vertex() {
-            local_x = VERTEX.x;
-        }
-        vec4 read_palette(float x) {
-            // Avoid the transparent tips of the native mask. Average a narrow band so
-            // animated detail (e.g. Doom) doesn't turn a single texel into a tall streak.
-            // Extend the nearest solid column to both caps. The HP edge can land
-            // half an output pixel beyond the native tip after pixel snapping.
-            float inset = min(tip, 0.25 * bar.z);
-            float u = x <= bar.z || bar.z >= 1.0
-                ? clamp(x, inset, bar.z - inset)
-                : clamp(x, 0.0, 1.0);
-            vec4 sum = vec4(0.0);
-            for (int i = 5; i <= 9; i++) {
-                sum += texture(palette, vec2(u, (float(i) + 0.5) / 16.0));
-            }
-            return sum * 0.2;
-        }
+        uniform vec2 bar;
+        uniform vec3 edges;
+        uniform vec4 life_tint;
+        uniform vec4 poison_tint;
+        uniform vec4 doom_tint;
         void fragment() {
-            // Only the 1 x 10 fill and cap sprites use the palette. The 1 x 1 falling
-            // blocks, hit flashes and nine-sliced frame keep their own colors.
+            // Only the fill and cap sprites are 1 x 10. Preserve the frame,
+            // hit flash and falling blocks without any recoloring.
             if (TEXTURE_PIXEL_SIZE.x > 0.99 && abs(TEXTURE_PIXEL_SIZE.y - 0.1) < 0.001) {
-                float x = (local_x - bar.x) / max(1.0, bar.y);
-                vec4 sample_color = read_palette(x);
-                vec3 source = sample_color.rgb / max(sample_color.a, 0.001);
-                // Exact original sprite for the unmodified native red.
-                bool normal = distance(source, vec3(241.,55.,62.) / 255.) < 0.025;
-                // The mask can return opaque black for empty pixels. Leave the old
-                // frame visible there, while allowing forecasts beyond current HP.
-                bool empty = sample_color.a < 0.25 || length(source) < 0.045;
-                bool beyond = x > bar.z && bar.z < 1.0;
-                if (bar.z <= 0.0 || (beyond && (normal || empty))) {
+                float x = FRAGCOORD.x - bar.x;
+                vec3 source = x < edges.x ? doom_tint.rgb
+                    : (x < edges.y ? life_tint.rgb : poison_tint.rgb);
+                // The native mask may output black for empty pixels. A single
+                // nearest sample keeps extension edges sharp and allows overcap.
+                vec4 overlay = texture(palette, vec2(x / bar.y, 0.5));
+                bool extra = overlay.a >= 0.5 && length(overlay.rgb) > 0.045;
+                if (extra) source = overlay.rgb / overlay.a;
+                if (edges.z <= 0.0 || (x >= edges.z && !extra)) {
                     COLOR.a = 0.0;
-                } else if (!normal && !empty) {
-                    // The sprite's red channel carries its ten rows of relief.
-                    // Preserve the brighter orange glint as a lighter accent.
+                } else if (distance(source, vec3(241.,55.,62.) / 255.) > 0.005) {
                     float value = COLOR.r / 0.828;
                     float gleam = max(0.0, COLOR.g - COLOR.b);
-                    vec3 tinted = mix(source * value, vec3(1.0), gleam * 0.62);
-                    // The viewport already composited the layers. Alpha describes
-                    // mask coverage. Blending it over the sprite again leaks red.
-                    COLOR.rgb = clamp(tinted, 0.0, 1.0);
+                    COLOR.rgb = clamp(mix(source * value, vec3(1.0), gleam * 0.62), 0.0, 1.0);
                 }
             }
         }

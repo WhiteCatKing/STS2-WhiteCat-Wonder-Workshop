@@ -81,7 +81,7 @@ internal sealed class PixelBar : IDisposable
         }
     }
 
-    public void Draw(Control view, Rect2 box, float hp, IReadOnlyList<Bar.Hit> hits, ForegroundPalette palette)
+    public void Draw(Control view, Rect2 box, IReadOnlyList<Bar.Hit> hits, ForegroundPalette palette)
     {
         var size = view.Size;
         if (size.X <= 0 || size.Y <= 0) return;
@@ -93,7 +93,8 @@ internal sealed class PixelBar : IDisposable
         NineSlice(view, textures["boxHud"], new Rect2(x, y, width, 14*u), u, new Color(1,1,1,.4f));
         NineSlice(view, textures["boxLifeBoss"], new Rect2(x+2*u, y+2*u, width-4*u, 10*u), u, Colors.White);
 
-        float left = x + 3*u, top = y + 2*u, inner = width - 6*u;
+        // Both end caps belong to the measured interval, including at low HP.
+        float left = x + 2*u, top = y + 2*u, inner = width - 4*u;
         float Edge(float ratio) => ratio <= 0 ? 0 : Math.Clamp(Snap(inner * ratio), 1/zoom, inner);
         float height = 10*u;
         void Strip(string key, float start, float length)
@@ -101,10 +102,10 @@ internal sealed class PixelBar : IDisposable
             if (length > 0)
                 view.DrawTextureRect(textures[key], new Rect2(start, top, length, height), false);
         }
-        if (hp > 0) Strip("lifeBossStartEnd", left-u, u);
-        palette.SetRange(left, inner, Edge(hp) / inner);
-        Strip("lifeFullBoss", left, inner);
-        if (hp >= 1) Strip("lifeBossStartEnd", left + inner, u);
+        palette.SetRange(left, inner);
+        Strip("lifeBossStartEnd", left, u);
+        Strip("lifeFullBoss", left + u, inner - 2*u);
+        Strip("lifeBossStartEnd", left + inner - u, u);
 
         foreach (var hit in hits)
         {
