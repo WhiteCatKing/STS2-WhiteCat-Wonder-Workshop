@@ -1,6 +1,8 @@
 using Godot;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext;
@@ -33,12 +35,15 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
     };
     private readonly BrushPreview preview = new();
     private HBoxContainer? row;
-    private float value = .25f;
+    public bool Shared { get; } = RunManager.Instance.NetService is NetHostGameService or NetClientGameService;
+    private float value;
+    private float ResetPosition => Shared ? 0 : .25f;
     private bool hover, dragging, mounted, tipShown;
     private float originalWidth, expandedWidth;
     public NMapScreen Map => map;
     public string PenPath => pen.ResourcePath;
-    public float Factor => WidthScale.At(value);
+    public float Factor => Shared ? WidthScale.SharedAt(value) : WidthScale.At(value);
+    public float InkDiameter { get; private set; }
 
     public void Mount()
     {
@@ -46,6 +51,13 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
         if (row.GetChildCount() != 3 || row.GetChild(2) != clear || bar.ClipContents ||
             row.GetParent() != bar || !IsInstanceValid(pen))
             throw new InvalidOperationException("绘图工具栏已被接管");
+        value = ResetPosition;
+        if (Shared)
+        {
+            var template = pen.Instantiate<Line2D>();
+            try { InkDiameter = template.Width * 2 * BrushPresentation.SolidWidth; }
+            finally { template.Free(); }
+        }
         originalWidth = bar.Size.X;
         float side = clear.Size.Y;
         hit.CustomMinimumSize = Vector2.One * side;
@@ -112,7 +124,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
             return;
         }
         preview.Show(map.Drawings, pen, brush.ActiveMaterial,
-            center + new Vector2(hit.Size.X / 2, 0), Factor);
+            center + new Vector2(hit.Size.X / 2, 0), Factor, Shared);
     }
 
     private void SwitchStars()
@@ -155,6 +167,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
             object tip = default(HoverTip);
             typeof(HoverTip).GetProperty(nameof(HoverTip.Title))!.SetValue(tip, "笔刷粗细");
             typeof(HoverTip).GetProperty(nameof(HoverTip.Description))!.SetValue(tip,
+                Shared ? "联机时从原版笔宽向右加粗。队友无需安装。右键复位。" :
                 "左键展开或收起，左细右粗。右键恢复默认粗细。");
             NHoverTipSet.CreateAndShow(hit, (IHoverTip)tip)?.SetGlobalPosition(bar.GlobalPosition + new Vector2(10, -132));
             tipShown = true;
@@ -186,7 +199,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
             if (press.ButtonIndex == MouseButton.Right)
             {
                 dragging = false;
-                SetWidth(Inset + Track * .25f);
+                SetWidth(Inset + Track * ResetPosition);
                 return;
             }
             if (slider.Visible) { Close(); return; }
@@ -220,7 +233,8 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
 
     private void SetWidth(float x)
     {
-        value = WidthScale.Position((x - Inset) / Track);
+        float t = (x - Inset) / Track;
+        value = Shared ? Math.Clamp(t, 0, 1) : WidthScale.Position(t);
         slider.QueueRedraw();
     }
 
@@ -263,7 +277,8 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
             for (int i = 0; i <= 4; i++)
             {
                 float x = Inset + Track * i / 4;
-                slider.DrawLine(new(x,36), new(x,i == 1 ? 45 : 41), i == 1 ? gold : new Color("ab9c83"), 2, true);
+                bool reset = i == (Shared ? 0 : 1);
+                slider.DrawLine(new(x,36), new(x,reset ? 45 : 41), reset ? gold : new Color("ab9c83"), 2, true);
             }
             slider.DrawCircle(tip, 11, new Color("090e19"), true, -1, true);
             slider.DrawArc(tip, 9, 0, Mathf.Tau, 36, gold, 2, true);

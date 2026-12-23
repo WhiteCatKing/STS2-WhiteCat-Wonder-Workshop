@@ -19,6 +19,7 @@ public partial class MaskTest : Node
                 Check(next >= prev, "width is monotone");
                 prev = next;
             }
+            VerifyWideStroke();
             VerifyPeers();
             if (OperatingSystem.IsWindows()) VerifyLocalPeers();
             Verify();
@@ -41,6 +42,47 @@ public partial class MaskTest : Node
         line.Free();
         scene.TakeOverPath(path);
         return scene;
+    }
+
+    private static void VerifyWideStroke()
+    {
+        Check(WidthScale.SharedAt(0) == 1 && WidthScale.SharedAt(1) == 6, "multiplayer endpoints");
+        foreach (float factor in new[] { 1.1f, 1.75f, 2.71875f, 4f, 6f })
+        {
+            float radius = 2.2f * (factor - 1);
+            var p = new Vector2(300, 400);
+            var line = new WideStroke(p, 4.4f, factor, 0);
+            var output = new List<Vector2>();
+            Check(!line.Ready(79) && line.Ready(80), "stationary click timeout");
+            line.Flush(output.Add);
+            Check(output.Max(x => x.DistanceTo(p)) <= radius + .001f &&
+                output[^1] == p && output.Count <= 20, "dot bounds");
+            output.Clear();
+            line.Flush(output.Add);
+            Check(output.Count == 0 && !line.Ready(400), "idle never repaints");
+            for (int i = 1; i <= 28; ++i) line.Add(p + Vector2.Right * (5 * i), 500);
+            line.Flush(output.Add);
+            Check(output.Count <= 20 && output[^1] == p + new Vector2(140, 0), "straight simplification and tip");
+            var lanes = output.Select(x => x.Y - p.Y).Distinct().Order().ToArray();
+            Check(Math.Abs(lanes[0] + radius) < .001f && Math.Abs(lanes[^1] - radius) < .001f,
+                "both sides of the requested width");
+            for (int i = 1; i < lanes.Length; i++)
+                Check(lanes[i] - lanes[i - 1] < 4.4f, "no space between parallel passes");
+            var corner = output[^1];
+            output.Clear();
+            line.Add(corner + new Vector2(0, 90), 590);
+            line.Add(corner + new Vector2(90, 90), 591);
+            line.Flush(output.Add);
+            var previous = corner + new Vector2(90, 90);
+            foreach (var point in output)
+            {
+                var mid = (previous + point) / 2 - corner;
+                Check(Math.Abs(mid.X) <= radius + .001f || Math.Abs(mid.Y - 90) <= radius + .001f,
+                    "no diagonal across right angle");
+                previous = point;
+            }
+            Check(previous == corner + new Vector2(90, 90), "turn ends at cursor");
+        }
     }
 
     private static void VerifyPeers()

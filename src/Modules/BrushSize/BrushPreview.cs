@@ -65,7 +65,7 @@ internal sealed class BrushPreview : IDisposable
     }
 
     public void Show(NMapDrawings drawings, PackedScene pen, ShaderMaterial? material,
-        Vector2 anchor, float factor)
+        Vector2 anchor, float factor, bool shared)
     {
         bool stars = material != null;
         if (native == null)
@@ -99,7 +99,8 @@ internal sealed class BrushPreview : IDisposable
         }
         float scale = drawings.GetGlobalTransformWithCanvas().X.Length() /
             badge.GetGlobalTransformWithCanvas().X.Length();
-        float diameter = (stars ? skyWidth : native.Width) * 2 * scale * factor;
+        float basis = stars ? skyWidth : native.Width;
+        float diameter = (basis + (shared ? skyWidth : basis) * (factor - 1)) * 2 * scale;
         badge.Position = anchor + new Vector2(Gap, -Radius);
         // The window can reveal just the middle of a wide pen. Crop its UVs
         // by the same ratio as the geometry so each texel keeps its true scale.

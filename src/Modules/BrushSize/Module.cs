@@ -22,6 +22,11 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
     private readonly ConditionalWeakTable<Line2D, Width> widths = new();
     private Action<string>? stop;
     private BrushTools? tools;
+    private WideStroke? stroke;
+    private Line2D? current;
+    private Func<bool>? stillDrawing;
+    private DrawingMode? modeOverride;
+    private bool filling;
 
     public void Attach(Action<string> disable)
     {
@@ -32,6 +37,10 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
             try
             {
                 Hook(typeof(NMapDrawings), nameof(NMapDrawings.BeginLineLocal), nameof(AfterBegin), false);
+                Hook(typeof(NMapDrawings), nameof(NMapDrawings.UpdateCurrentLinePositionLocal), nameof(AfterMove), false);
+                Hook(typeof(NMapDrawings), nameof(NMapDrawings.StopLineLocal), nameof(BeforeStop), true);
+                Hook(typeof(NMapDrawings), nameof(NMapDrawings.ClearDrawnLinesLocal), nameof(Cancel), true);
+                Hook(typeof(NMapDrawings), nameof(NMapDrawings.ClearAllLines), nameof(Cancel), true);
                 Hook(typeof(NMouseModeMapDrawingInput), "ProcessMouseDrawingEvent", nameof(BeforeDraw), true);
                 Hook(typeof(NMapScreen), "ProcessMouseDrawingEvent", nameof(BeforeQuickDraw), true);
                 active = this;
@@ -52,29 +61,96 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
 
     private float Factor(Line2D line) => widths.TryGetValue(line, out var width) ? width.Factor : 1;
 
-    // Only the local start event creates a new size. Never alter loaded lines,
-    // other players' lines, erasers, map coordinates or serialized data.
-    private static void AfterBegin(NMapDrawings __instance, IEnumerable ____drawingStates)
+    // Only the local player's pen can start a sweep. Received lines, loaded
+    // drawings and erasers never run through the local width control.
+    private static void AfterBegin(NMapDrawings __instance, Vector2 __0, DrawingMode? __1, IEnumerable ____drawingStates)
     {
         var self = active;
-        if (self?.tools is not { } ui || ui.Map.Drawings != __instance) return;
+        if (self?.tools is not { } ui || self.filling || ui.Map.Drawings != __instance) return;
         try
         {
+            self.ResetStroke();
             ui.Close();
-            if (ui.Factor == 1) return;
+            if (ui.Factor == 1 || __instance.GetLocalDrawingMode() != DrawingMode.Drawing) return;
             foreach (var state in ____drawingStates)
             {
                 var type = state.GetType();
                 if ((ulong)AccessTools.Field(type, "playerId").GetValue(state)! != LocalContext.NetId) continue;
-                if (AccessTools.Field(type, "currentlyDrawingLine").GetValue(state) is not Line2D line ||
+                var pen = AccessTools.Field(type, "currentlyDrawingLine");
+                if (pen.GetValue(state) is not Line2D line ||
                     line.SceneFilePath != ui.PenPath || self.widths.TryGetValue(line, out _)) return;
+                if (ui.Shared)
+                {
+                    self.modeOverride = __1;
+                    self.current = line;
+                    self.stillDrawing = () => ReferenceEquals(pen.GetValue(state), line);
+                    self.stroke = new WideStroke(__0, ui.InkDiameter, ui.Factor, Time.GetTicksMsec());
+                    return;
+                }
                 var width = new Width(line.Width, line.Width * ui.Factor, ui.Factor);
                 self.widths.Add(line, width);
                 line.Width = width.Applied;
                 return;
             }
         }
-        catch (Exception error) { self?.Fail(error); }
+        catch (Exception error) { self.Fail(error); }
+    }
+
+    private static void AfterMove(NMapDrawings __instance, Vector2 __0)
+    {
+        var self = active;
+        if (self?.stroke == null || self.filling || self.tools?.Map.Drawings != __instance) return;
+        try
+        {
+            ulong now = Time.GetTicksMsec();
+            self.stroke.Add(__0, now);
+            if (self.stroke.Ready(now)) self.Fill(__instance);
+            // The game copies the line's entire point buffer on each move.
+            // Continue long gestures in bounded native lines at the same tip.
+            if (self.current is { } line && IsInstanceValid(line) && line.GetPointCount() >= 1024)
+            {
+                var mode = self.modeOverride;
+                __instance.StopLineLocal();
+                __instance.BeginLineLocal(__0, mode);
+            }
+        }
+        catch (Exception error) { self.Fail(error); }
+    }
+
+    private static void BeforeStop(NMapDrawings __instance)
+    {
+        var self = active;
+        if (self?.stroke == null || self.filling || self.tools?.Map.Drawings != __instance) return;
+        try { self.Fill(__instance); }
+        catch (Exception error) { self.Fail(error); }
+        finally { self.ResetStroke(); }
+    }
+
+    private static void Cancel(NMapDrawings __instance)
+    {
+        if (active?.tools?.Map.Drawings == __instance) active.ResetStroke();
+    }
+
+    private void ResetStroke()
+    {
+        current = null;
+        stillDrawing = null;
+        modeOverride = null;
+        stroke = null;
+    }
+
+    private void Fill(NMapDrawings drawings)
+    {
+        if (!IsInstanceValid(current) || current!.IsQueuedForDeletion() || stillDrawing?.Invoke() != true ||
+            !drawings.IsLocalDrawing() || drawings.GetLocalDrawingMode() != DrawingMode.Drawing)
+        {
+            ResetStroke();
+            return;
+        }
+        // Keep the game's own batching, serialization and cursor handling.
+        filling = true;
+        try { stroke!.Flush(drawings.UpdateCurrentLinePositionLocal); }
+        finally { filling = false; }
     }
 
     // Right-click normally starts a quick line before the toolbar sees it.
@@ -114,6 +190,7 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
             if (!IsInstanceValid(map) || !map!.IsInsideTree() || !map.IsNodeReady()) map = null;
             if (tools != null && tools.Map != map)
             {
+                ResetStroke();
                 tools.Dispose();
                 tools = null;
             }
@@ -129,6 +206,7 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
                 tools.Mount();
             }
             tools.Update();
+            if (stroke?.Ready(Time.GetTicksMsec()) == true) Fill(map.Drawings);
         }
         catch (Exception error) { Fail(error); }
     }
@@ -149,6 +227,7 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
         if (brush.WidthFactor == Factor) brush.WidthFactor = null;
         try
         {
+            ResetStroke();
             tools?.Dispose();
             foreach (var (line, width) in widths)
                 if (IsInstanceValid(line) && line.Width == width.Applied) line.Width = width.Original;
