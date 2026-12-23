@@ -228,6 +228,18 @@ Check(sampled.Sample(wide, at, false, .2) == new HandPositions(at, new(at.X, wid
     "timed return");
 Console.WriteLine("Frame stalls before presses and releases OK.");
 
+// Re-entering the map with a latched eraser must not flash the quill.
+var resumed = new HandSwitch(initiallyErasing: true);
+Check(resumed.Sample(wide, at, true, 0) == eraserOnly, "resume with selected eraser");
+Check(resumed.Sample(wide, at, true, 2) == eraserOnly, "idle eraser stays selected");
+Check(resumed.Sample(wide, at, false, .4) == eraserOnly, "switch from selected eraser");
+var midway = resumed.Sample(wide, at, true, .08);
+Check(midway.Quill.HasValue && midway.Eraser.HasValue, "reverse during tool change");
+Check(resumed.Sample(wide, at, true, .08) == eraserOnly, "back to selected eraser");
+resumed.Sample(wide, at, false, .1);
+Check(resumed.Sample(wide, at, false, .24) == penOnly, "cancel to default pen");
+Console.WriteLine("Latched tool, resume and rapid toolbar reversal OK.");
+
 // The train runs independently of the hand switch and can repeat indefinitely.
 foreach (var fps in new[] { 30, 60, 144, 240 })
 {

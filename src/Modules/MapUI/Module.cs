@@ -131,10 +131,11 @@ internal sealed class Module : IUiModule
             // A different cursor owner must still be detected and respected.
             bool changed = owner != null && (owner != manager || !OwnsCursor(manager));
             if (changed) Release(resetMotion: false);
+            // Follow the same effective tool as the map buttons, including temporary overrides.
+            var mode = map.Drawings.GetLocalDrawingMode();
             if (owner == null)
             {
                 if (!inside && !changed) return;
-                var mode = map.Drawings.GetLocalDrawingMode();
                 var flat = Flat!.GetValue(manager);
                 var tilted = Tilted!.GetValue(manager);
                 if (flat != null || tilted != null)
@@ -157,15 +158,16 @@ internal sealed class Module : IUiModule
             }
             if (!GodotObject.IsInstanceValid(rig.Root) || rig.Root.GetParent() != map)
                 throw new InvalidOperationException("换手节点失去原挂载点");
-            bool down = QuillMotion.Pressing(Input.IsMouseButtonPressed(MouseButton.Left),
-                Input.IsMouseButtonPressed(MouseButton.Right));
+            bool erasing = mode == DrawingMode.Erasing;
+            bool down = map.Drawings.IsLocalDrawing() || (!erasing &&
+                QuillMotion.Pressing(Input.IsMouseButtonPressed(MouseButton.Left), Input.IsMouseButtonPressed(MouseButton.Right)));
             rig.Root.Transform = map.GetGlobalTransformWithCanvas().AffineInverse();
             // Engine time may be scaled or capped during a slow frame. Keep
             // the UI handoff on the real clock, independent of simulation time.
             ulong now = Time.GetTicksUsec();
             double delta = lastTick == 0 ? 0 : (now - lastTick) / 1_000_000d;
             lastTick = now;
-            rig.Update(rect, mouse, delta, down, Input.IsMouseButtonPressed(MouseButton.Middle));
+            rig.Update(rect, mouse, delta, down, erasing);
             rig.Root.Visible = true;
             if (owner == null)
             {

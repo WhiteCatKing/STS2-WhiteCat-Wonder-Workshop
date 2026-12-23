@@ -92,7 +92,7 @@ public partial class Demo : Node2D
         var center = size * .5f + new Vector2(312, 43) * (size.Y / 1080f);
         rig.Root.Transform = new Transform2D(Vector2.Right * zoom, Vector2.Down * zoom,
             closeUp ? size * .5f - center * zoom : Vector2.Zero);
-        var points = rig.Update(bounds, pos, delta, down, middle, lift);
+        var points = rig.Update(bounds, pos, delta, down || middle, middle, lift);
         if (points.Quill is Vector2 q) error = Math.Max(error, rig.Nib.DistanceTo(rig.Root.ToGlobal(q)));
         if (points.Eraser is Vector2 e) error = Math.Max(error, rig.Corner.DistanceTo(rig.Root.ToGlobal(e)));
         if (!capture && error > .01f) GD.PushWarning($"Max anchor error: {error} px");

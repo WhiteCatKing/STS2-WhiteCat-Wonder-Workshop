@@ -7,30 +7,30 @@ internal readonly record struct HandPositions(Vector2? Quill, Vector2? Eraser);
 
 // The source determines the two paths for the entire trip, including reversals.
 // Only time is retained. Re-project on the live pointer and viewport every frame.
-internal sealed class HandSwitch
+internal sealed class HandSwitch(bool initiallyErasing = false)
 {
     internal const double Handoff = .2;
     internal const double Clearance = .04;
-    private bool sourceIsLeft;
+    private bool sourceIsLeft = initiallyErasing;
     private double elapsed;
-    private bool previousMiddle;
+    private bool previousErasing = initiallyErasing;
 
-    internal HandPositions Sample(Rect2 bounds, Vector2 tip, bool middle, double delta)
+    internal HandPositions Sample(Rect2 bounds, Vector2 tip, bool erasing, double delta)
     {
-        // The interval just measured belongs to the last observed button state.
-        // A stall before a new press must not advance the new animation.
-        var points = Advance(bounds, tip, previousMiddle, delta);
-        previousMiddle = middle;
+        // The interval just measured belongs to the last observed tool.
+        // A stall before a tool change must not advance the new animation.
+        var points = Advance(bounds, tip, previousErasing, delta);
+        previousErasing = erasing;
         return points;
     }
 
-    internal HandPositions Advance(Rect2 bounds, Vector2 tip, bool middle, double delta)
+    internal HandPositions Advance(Rect2 bounds, Vector2 tip, bool erasing, double delta)
     {
         double dt = Math.Max(0, delta);
-        elapsed += middle == sourceIsLeft ? -dt : dt;
+        elapsed += erasing == sourceIsLeft ? -dt : dt;
         if (elapsed >= Handoff + Clearance - 1e-9)
         {
-            sourceIsLeft = middle;
+            sourceIsLeft = erasing;
             elapsed = 0;
         }
         if (elapsed <= 1e-9)
