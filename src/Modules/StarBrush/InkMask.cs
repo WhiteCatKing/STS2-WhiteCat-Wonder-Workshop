@@ -6,9 +6,9 @@ namespace OppressiveCombatUI.Modules.StarBrush;
 
 // Mask the whole original presentation branch, including child effects, without
 // detaching it or changing any of the skin's materials or callbacks.
-internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene pen, PackedScene rubber, Action<Exception> fail, BrushPresentation brush) : IDisposable
+internal sealed class InkMask(TextureRect source, SubViewport ink, PackedScene pen, PackedScene rubber, Action<Exception> fail, BrushPresentation brush, bool remote = false) : IDisposable
 {
-    private readonly RiftEffects effects = new(fail);
+    private readonly RiftEffects effects = new(fail, remote);
     private readonly StrokeCoverage coverage = new(ink, pen, rubber, brush);
     public TextureRect Source => source;
     private readonly Node parent = source.GetParent();

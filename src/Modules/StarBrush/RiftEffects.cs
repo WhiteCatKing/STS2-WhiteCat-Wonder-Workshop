@@ -2,7 +2,7 @@ using Godot;
 
 namespace OppressiveCombatUI.Modules.StarBrush;
 
-internal sealed class RiftEffects(Action<Exception> fail) : IDisposable
+internal sealed class RiftEffects(Action<Exception> fail, bool remote = false) : IDisposable
 {
     private const int MaxTrail = 144;
     private const double TrailLife = .32;
@@ -21,6 +21,7 @@ internal sealed class RiftEffects(Action<Exception> fail) : IDisposable
         }
     };
     private double now;
+    private double? waitingSince;
     private bool mounted, disposed;
     private Vector2? previous;
 
@@ -35,38 +36,90 @@ internal sealed class RiftEffects(Action<Exception> fail) : IDisposable
 
     public void Reset()
     {
+        waitingSince = null;
         trail.Clear();
         previous = null;
     }
 
-    public void Stroke(Vector2[] points, int start, bool erase, bool live)
+    // A fill is a closed excursion: it steps sideways, runs parallel to a
+    // recent segment and returns to the pen. A remote frame can end midway
+    // through that excursion. Keep the light at the last centre in this case.
+    internal static int RemoteTip(Vector2[] points, int start)
     {
-        if (erase)
+        int last = points.Length - 1;
+        for (int i = start; i < last; i++)
         {
-            trail.Clear();
-            previous = null;
-            return;
+            var a = points[i];
+            var offset = points[i + 1] - a;
+            float radius = offset.Length();
+            // Native width 4, visible fraction .55, five extra widths at 6x.
+            if (radius < .1f || radius > 5.5f + .1f) continue;
+            bool tap = i == 0 && i + 2 <= last && Math.Abs(offset.X) < .05f &&
+                Math.Abs(a.DistanceTo(points[i + 2]) - radius) < .1f;
+            if (!tap && !StartsPass(points, i, offset, radius)) continue;
+            int end = Array.IndexOf(points, a, i + 1);
+            if (end < 0) return i;
+            i = end - 1;
         }
-        if (!live) return;
-        if (start == 0) previous = null;
-        // Sample by distance, so slow strokes cannot stack dozens of lights
-        // at the tip. Disconnected strokes never acquire a connecting segment.
-        for (int i = Math.Max(start, 1); i < points.Length; i++)
+        return last;
+    }
+
+    private static bool StartsPass(Vector2[] points, int i, Vector2 offset, float radius)
+    {
+        // In the ink viewport a network coordinate is rounded by up to .044 px.
+        for (int j = i - 1; j >= Math.Max(0, i - 31); j--)
         {
-            var a = points[i - 1];
-            var diff = points[i] - a;
-            float length = diff.Length();
-            if (length < .001f) continue;
-            var step = diff / length;
-            float first = previous.HasValue ? Math.Max(0, 1.2f - a.DistanceTo(previous.Value)) : 0;
-            for (float d = Math.Max(first, length - MaxTrail * 1.2f); d <= length; d += 1.2f)
+            Vector2 segment = points[j] - points[i];
+            float length = segment.Length();
+            if (length < .1f || Math.Abs(offset.Dot(segment)) > .1f * (length + radius)) continue;
+            if (i + 2 < points.Length &&
+                (points[i + 2] - points[j]).DistanceSquaredTo(offset) > .04f) continue;
+            if (i + 4 < points.Length)
             {
-                var p = a + d * step;
-                if (trail.Count == MaxTrail) trail.Dequeue();
-                trail.Enqueue(new(p, now));
-                previous = p;
+                var back = points[i + 4] - points[i + 3];
+                if (back.Dot(segment) >= 0 || Math.Abs(back.Cross(segment)) > .1f * (length + back.Length()))
+                    continue;
             }
+            return true;
         }
+        return false;
+    }
+
+    public int Stroke(Vector2[] points, int previousTip)
+    {
+        if (points.Length == 0) return -1;
+        if (previousTip < 0)
+        {
+            waitingSince = null;
+            previous = null;
+        }
+        int start = Math.Max(0, previousTip);
+        // Locally the whole fill is synchronous, so the last point is always
+        // the cursor. Only remote ink can be received in partial batches.
+        int end = remote ? RemoteTip(points, start) : points.Length - 1;
+        if (end == points.Length - 1) waitingSince = null;
+        else if (waitingSince == null || end != start) waitingSince = now;
+        else if (now - waitingSince.Value > .15)
+        {
+            // A lost return point must not stall the rest of this stroke.
+            waitingSince = null;
+            previous = null;
+            return points.Length - 1;
+        }
+        var a = points[start];
+        var diff = points[end] - a;
+        float length = diff.Length();
+        if (length < .001f) return end;
+        var step = diff / length;
+        float first = previous.HasValue ? Math.Max(0, 1.2f - a.DistanceTo(previous.Value)) : 0;
+        for (float d = Math.Max(first, length - MaxTrail * 1.2f); d <= length; d += 1.2f)
+        {
+            var p = a + d * step;
+            if (trail.Count == MaxTrail) trail.Dequeue();
+            trail.Enqueue(new(p, now));
+            previous = p;
+        }
+        return end;
     }
 
     public void Begin(double seconds) => now = seconds;

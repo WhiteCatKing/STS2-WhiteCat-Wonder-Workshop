@@ -9,17 +9,18 @@ public partial class MaskTest : Node
     {
         try
         {
-            Check(WidthScale.Position(-1) == 0 && WidthScale.Position(2) == 1 &&
-                WidthScale.Position(.245f) == .25f && WidthScale.At(.25f) == 1 &&
-                WidthScale.At(0) == .375f && WidthScale.At(1) == 6, "slider endpoints and snap");
+            Check(WidthScale.At(-1) == 1 && WidthScale.At(0) == 1 &&
+                WidthScale.At(.5f) == 2.71875f && WidthScale.At(1) == 6 &&
+                WidthScale.At(2) == 6, "shared slider endpoints and midpoint");
             float prev = 0;
             for (int i = 0; i <= 1000; i++)
             {
-                float next = WidthScale.At(WidthScale.Position(i / 1000f));
+                float next = WidthScale.At(i / 1000f);
                 Check(next >= prev, "width is monotone");
                 prev = next;
             }
             VerifyWideStroke();
+            VerifyTrailTips();
             VerifyPeers();
             if (OperatingSystem.IsWindows()) VerifyLocalPeers();
             Verify();
@@ -44,9 +45,39 @@ public partial class MaskTest : Node
         return scene;
     }
 
+    private static void VerifyTrailTips()
+    {
+        foreach (float factor in new[] { 1.5f, 2.71875f, 4f, 6f })
+        foreach (int angle in new[] { 0, 21, 45, 90, 143, 222 })
+        {
+            Vector2 origin = new(300, 400);
+            Vector2 dir = Vector2.Right.Rotated(Mathf.DegToRad(angle));
+            var stroke = new WideStroke(origin, 4.4f, factor, 0);
+            var points = new List<Vector2> { origin };
+            for (int i = 1; i <= 6; i++)
+            {
+                var p = origin + dir * 8 * i;
+                points.Add(p);
+                stroke.Add(p, 10);
+            }
+            int tip = points.Count - 1;
+            stroke.Flush(points.Add);
+            // Simulate a remote render frame between any two fill points.
+            var sampled = points.Select(v => new Vector2(
+                MathF.Round(v.X * .5f / .088f) * .088f, MathF.Round(v.Y * .5f / .0004f) * .0004f)).ToArray();
+            for (int k = tip + 1; k < sampled.Length; k++)
+                Check(RiftEffects.RemoteTip(sampled[..k], tip) == tip, $"partial fill {angle}/{factor}/{k}");
+            Check(RiftEffects.RemoteTip(sampled, tip) == sampled.Length - 1, "completed fill");
+            using var light = new RiftEffects(e => throw e, true);
+            light.Begin(1);
+            Check(light.Stroke(sampled[..(tip + 5)], tip) == tip, "hold partial pass");
+            light.Begin(1.2);
+            Check(light.Stroke(sampled[..(tip + 6)], tip) == tip + 5, "lost pass recovery");
+        }
+    }
+
     private static void VerifyWideStroke()
     {
-        Check(WidthScale.SharedAt(0) == 1 && WidthScale.SharedAt(1) == 6, "multiplayer endpoints");
         foreach (float factor in new[] { 1.1f, 1.75f, 2.71875f, 4f, 6f })
         {
             float radius = 2.2f * (factor - 1);

@@ -37,12 +37,11 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
     private HBoxContainer? row;
     public bool Shared { get; } = RunManager.Instance.NetService is NetHostGameService or NetClientGameService;
     private float value;
-    private float ResetPosition => Shared ? 0 : .25f;
     private bool hover, dragging, mounted, tipShown;
     private float originalWidth, expandedWidth;
     public NMapScreen Map => map;
     public string PenPath => pen.ResourcePath;
-    public float Factor => Shared ? WidthScale.SharedAt(value) : WidthScale.At(value);
+    public float Factor => WidthScale.At(value);
     public float InkDiameter { get; private set; }
 
     public void Mount()
@@ -51,7 +50,6 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
         if (row.GetChildCount() != 3 || row.GetChild(2) != clear || bar.ClipContents ||
             row.GetParent() != bar || !IsInstanceValid(pen))
             throw new InvalidOperationException("绘图工具栏已被接管");
-        value = ResetPosition;
         if (Shared)
         {
             var template = pen.Instantiate<Line2D>();
@@ -167,8 +165,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
             object tip = default(HoverTip);
             typeof(HoverTip).GetProperty(nameof(HoverTip.Title))!.SetValue(tip, "笔刷粗细");
             typeof(HoverTip).GetProperty(nameof(HoverTip.Description))!.SetValue(tip,
-                Shared ? "联机时从原版笔宽向右加粗。队友无需安装。右键复位。" :
-                "左键展开或收起，左细右粗。右键恢复默认粗细。");
+                "左键展开或收起。从原版笔宽向右加粗，最大 6 倍。右键复位。");
             NHoverTipSet.CreateAndShow(hit, (IHoverTip)tip)?.SetGlobalPosition(bar.GlobalPosition + new Vector2(10, -132));
             tipShown = true;
         }
@@ -199,7 +196,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
             if (press.ButtonIndex == MouseButton.Right)
             {
                 dragging = false;
-                SetWidth(Inset + Track * ResetPosition);
+                SetWidth(Inset);
                 return;
             }
             if (slider.Visible) { Close(); return; }
@@ -234,7 +231,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
     private void SetWidth(float x)
     {
         float t = (x - Inset) / Track;
-        value = Shared ? Math.Clamp(t, 0, 1) : WidthScale.Position(t);
+        value = Math.Clamp(t, 0f, 1f);
         slider.QueueRedraw();
     }
 
@@ -277,7 +274,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
             for (int i = 0; i <= 4; i++)
             {
                 float x = Inset + Track * i / 4;
-                bool reset = i == (Shared ? 0 : 1);
+                bool reset = i == 0;
                 slider.DrawLine(new(x,36), new(x,reset ? 45 : 41), reset ? gold : new Color("ab9c83"), 2, true);
             }
             slider.DrawCircle(tip, 11, new Color("090e19"), true, -1, true);

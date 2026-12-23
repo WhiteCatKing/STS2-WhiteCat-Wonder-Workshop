@@ -103,7 +103,7 @@ internal sealed class Module(BrushPresentation brush) : IUiModule
                 var pen = drawings.Get("_lineDrawScene").As<PackedScene>();
                 var rubber = drawings.Get("_lineEraseScene").As<PackedScene>();
                 if (pen == null || rubber == null) throw new InvalidOperationException("无法读取原版画笔或橡皮场景");
-                var mask = new InkMask(source, ink, pen, rubber, Fail, brush);
+                var mask = new InkMask(source, ink, pen, rubber, Fail, brush, owners.IsRemote(source));
                 masks.Add(mask);
                 mask.Mount(material!);
             }

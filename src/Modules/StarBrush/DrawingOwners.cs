@@ -108,6 +108,9 @@ internal sealed class DrawingOwners
         catch (Exception error) { LocalOnly(error); return false; }
     }
 
+    public bool IsRemote(TextureRect texture) =>
+        owners.TryGetValue(texture, out var id) && id != LocalContext.NetId;
+
     private void LocalOnly(Exception error)
     {
         unavailable = true;

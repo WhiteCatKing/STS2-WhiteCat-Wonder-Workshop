@@ -17,6 +17,7 @@ internal sealed class StrokeCoverage(SubViewport ink, PackedScene pen, PackedSce
     private sealed record Stroke(Line2D Source, Line2D Copy, bool Eraser)
     {
         public int Count { get; private set; }
+        private int tip = -1;
 
         public void Update(RiftEffects effects, bool live)
         {
@@ -36,7 +37,9 @@ internal sealed class StrokeCoverage(SubViewport ink, PackedScene pen, PackedSce
                 }
                 Array.Resize(ref points, next);
             }
-            effects.Stroke(points, Copy.GetPointCount(), Eraser, live);
+            if (Eraser) effects.Reset();
+            else if (!live || points.Length <= tip) tip = points.Length - 1;
+            else tip = effects.Stroke(points, tip);
             Copy.Points = points;
             Copy.QueueRedraw();
         }
