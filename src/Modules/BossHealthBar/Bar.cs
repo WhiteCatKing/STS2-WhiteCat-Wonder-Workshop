@@ -156,9 +156,9 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         }
         if (lastBox != box || changed)
         {
-            float size = Math.Min(box.Size.Y * .63f, box.Size.X / Math.Max(1, health.Text.Length) * 1.28f);
+            float size = Math.Min(box.Size.Y * .75f, box.Size.X / Math.Max(1, health.Text.Length) * 1.28f);
             health.AddThemeFontSizeOverride("font_size", Math.Max(1, Mathf.RoundToInt(size)));
-            health.AddThemeConstantOverride("outline_size", Math.Max(2, Mathf.RoundToInt(size * .23f)));
+            health.AddThemeConstantOverride("outline_size", Math.Max(2, Mathf.RoundToInt(size * .19f)));
             health.Size = box.Size;
             health.Position = box.GetCenter() - health.Size * .5f;
             lastBox = box;

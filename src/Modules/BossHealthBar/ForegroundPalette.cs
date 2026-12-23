@@ -11,7 +11,7 @@ internal sealed class ForegroundPalette : IDisposable
     private readonly SubViewport swatch = new()
     {
         Name = "BossForegroundPalette",
-        Size = new Vector2I(2048, 16),
+        Size = new Vector2I(4096, 16),
         World2D = new World2D(),
         Disable3D = true,
         TransparentBg = true,
@@ -132,6 +132,12 @@ internal sealed class ForegroundPalette : IDisposable
             // Only the fill and cap sprites are 1 x 10. Preserve the frame,
             // hit flash and falling blocks without any recoloring.
             if (TEXTURE_PIXEL_SIZE.x > 0.99 && abs(TEXTURE_PIXEL_SIZE.y - 0.1) < 0.001) {
+                // Resolve the supplied ten shading bands at output resolution.
+                // Keep the original cap alpha and never interpolate across HP boundaries.
+                float offset = fract(UV.y * 10.0) - 0.5;
+                float next_y = clamp(UV.y + sign(offset) * 0.1, 0.05, 0.95);
+                vec4 neighbor = texture(TEXTURE, vec2(0.5, next_y));
+                COLOR.rgb = mix(COLOR.rgb, neighbor.rgb, abs(offset) * neighbor.a);
                 float x = FRAGCOORD.x - bar.x;
                 vec3 source = x < edges.x ? doom_tint.rgb
                     : (x < edges.y ? life_tint.rgb : poison_tint.rgb);

@@ -83,7 +83,7 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, Action<
             float y = frame.Position.Y;
             foreach (var row in rows)
             {
-                float gap = frame.Size.Y * .28f;
+                float gap = frame.Size.Y * .56f;
                 float usable = frame.Size.X - gap * (row.Length - 1);
                 float total = 0;
                 foreach (var bar in row) total += bar.Weight;

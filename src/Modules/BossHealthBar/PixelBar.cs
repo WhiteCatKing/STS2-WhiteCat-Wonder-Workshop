@@ -61,9 +61,10 @@ internal sealed class PixelBar : IDisposable
         var size = view.Size;
         float zoom = Math.Max(0.001f, view.GetScreenTransform().Scale.Y);
         float Snap(float value) => Mathf.Round(value * zoom) / zoom;
-        var u = Math.Max(1 / zoom, Snap(size.Y / 240));
+        // Halve the old snapped height, keeping the top edge fixed even at fractional scales.
+        float oldHeight = 14 * Math.Max(1 / zoom, Snap(size.Y / 240));
         float width = Snap(size.X * .798f);
-        return new Rect2(Snap((size.X - width) * .5f), Snap(size.Y * .106f - 7 * u), width, 14*u);
+        return new Rect2(Snap((size.X - width) * .5f), Snap(size.Y * .106f - oldHeight * .5f), width, oldHeight * .5f);
     }
 
     public static void DrawDead(Control view, Rect2 box)
@@ -86,7 +87,8 @@ internal sealed class PixelBar : IDisposable
         var size = view.Size;
         if (size.X <= 0 || size.Y <= 0) return;
         // Snap in output pixels, even when the scene uses a scaled logical viewport.
-        float zoom = Math.Max(0.001f, view.GetScreenTransform().Scale.Y);
+        var output = view.GetViewport().GetFinalTransform() * view.GetGlobalTransformWithCanvas();
+        float zoom = Math.Max(0.001f, output.Scale.X);
         float Snap(float value) => Mathf.Round(value * zoom) / zoom;
         float u = box.Size.Y / 14, width = box.Size.X, x = box.Position.X, y = box.Position.Y;
         if (width < 10 * u) return;
