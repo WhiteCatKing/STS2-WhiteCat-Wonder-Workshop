@@ -21,6 +21,7 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
     private (Vector2 Min,Vector2 Max) limits;
     private Vector2 down, delta;
     private Vector2I snap;
+    private float stripY;
     private float settling, open = 1;
     private bool folded, dirty = true, sorted = true, visible, disposed;
 
@@ -41,7 +42,18 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
         tiles.Add(0,new Tile(bag,Input,fail));
         inventory.RelicsChanged += Changed;
         inventory.SortChildren += Sorted;
+        inventory.ItemRectChanged += StripMoved;
         inventory.Draw += Preview;
+    }
+
+    private void StripMoved()
+    {
+        // Native tweens run after ProcessFrame. Keep open relics aligned with the
+        // stationary bag without changing the inventory's own animation or focus.
+        if (disposed || dirty || open == 0 || !inventory.IsInsideTree() ||
+            inventory.IsQueuedForDeletion() || inventory.Position.Y == stripY) return;
+        try { Layout(0); }
+        catch (Exception ex) { fail(ex); }
     }
 
     private void Sorted()
@@ -110,10 +122,13 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
             !Mathf.IsEqualApprox(inventory.Position.X,inventory.GetDefaultPosition().X) ||
             inventory.Position.Y > inventory.GetDefaultPosition().Y + .5f)
             throw new InvalidOperationException("Inventory layout replaced");
-        var now = inventory.IsVisibleInTree() && inventory.Position.Y >= inventory.GetDefaultPosition().Y - .5f;
+        // The bag is a sibling of the native strip. Its slide-out animation can
+        // leave the strip above the viewport across a reload. Only the HUD owns
+        // the bag's visibility. Expanded holders already compensate for that offset.
+        stripY = inventory.Position.Y;
+        bool now = bag.IsVisibleInTree();
         if (now != visible || pressed != null && !inventory.GetWindow().HasFocus()) Cancel();
         visible = now;
-        bag.Visible = visible;
         foreach (var tile in tiles.Values) tile.CheckLayout(inventory,sorted);
         open = Mathf.MoveToward(open, folded ? 0 : 1, dt * 3.6f);
         settling = Math.Max(0,settling - dt * 6.25f);
@@ -235,6 +250,7 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
         {
             inventory.RelicsChanged -= Changed;
             inventory.SortChildren -= Sorted;
+            inventory.ItemRectChanged -= StripMoved;
             inventory.Draw -= Preview;
             inventory.QueueRedraw();
         }
