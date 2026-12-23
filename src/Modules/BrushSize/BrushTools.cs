@@ -112,7 +112,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
             return;
         }
         preview.Show(map.Drawings, pen, brush.ActiveMaterial,
-            center + new Vector2(hit.Size.X / 2, 0), slider.GetRect(), Factor);
+            center + new Vector2(hit.Size.X / 2, 0), Factor);
     }
 
     private void SwitchStars()

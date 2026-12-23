@@ -8,19 +8,22 @@ using static Godot.GodotObject;
 
 namespace OppressiveCombatUI.Modules.BrushSize;
 
-// The swatch is drawn in UI space. Its diameter includes the map zoom and
-// the conversion from the native half-resolution drawing viewport.
 internal sealed class BrushPreview : IDisposable
 {
+    // All frame measurements are in toolbar units, independent of the skin and map zoom.
+    private const float Radius = 32, WindowRadius = Radius - 2, Gap = 14;
+    private const int Sides = 64;
+    private static readonly Vector2 Center = Vector2.One * Radius;
     private readonly Control badge = new()
     {
         Name = "OCU_BrushPreview", MouseFilter = Control.MouseFilterEnum.Ignore,
-        ZIndex = 202, Visible = false
+        Size = Center * 2, ZIndex = 202, Visible = false
     };
-    private readonly TextureRect disc = new()
-    {
-        MouseFilter = Control.MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize
-    };
+    private readonly Polygon2D disc = new() { Name = "Swatch", Position = Center };
+    private readonly Node2D rim = new() { Name = "Rim" };
+    private readonly Vector2[] circle = new Vector2[Sides];
+    private readonly Vector2[] sampleUv = new Vector2[Sides];
+    private float sampledFraction;
     // Wrap the *rendered* cross-section of the current pen around a disc.
     // Line2D.Width includes transparent texels. Keep the native shader here
     // and sample the screen-space sky only in the final UI pass.
@@ -41,31 +44,32 @@ internal sealed class BrushPreview : IDisposable
     {
         parent.AddChild(badge);
         badge.AddChild(disc);
+        badge.AddChild(rim);
         badge.AddChild(swatch);
         swatch.AddChild(profile);
         disc.Texture = swatch.GetTexture();
-        const int sides = 64;
-        var points = new Vector2[sides + 1];
+        var points = new Vector2[Sides + 1];
         var triangles = new Godot.Collections.Array();
         points[0] = Vector2.One * (Side * .5f);
-        for (int i = 0; i < sides; i++)
+        for (int i = 0; i < Sides; i++)
         {
-            points[i + 1] = points[0] + Vector2.FromAngle(i * Mathf.Tau / sides) * (Side * .5f);
-            triangles.Add(new int[] { 0, i + 1, (i + 1) % sides + 1 });
+            circle[i] = Vector2.FromAngle(i * Mathf.Tau / Sides);
+            points[i + 1] = points[0] + circle[i] * (Side * .5f);
+            triangles.Add(new int[] { 0, i + 1, (i + 1) % Sides + 1 });
         }
         profile.Polygon = points;
         profile.Polygons = triangles;
-        badge.Draw += DrawBadge;
+        disc.Polygon = circle;
+        badge.Draw += DrawBacking;
+        rim.Draw += DrawRim;
     }
 
     public void Show(NMapDrawings drawings, PackedScene pen, ShaderMaterial? material,
-        Vector2 anchor, Rect2 slider, float factor)
+        Vector2 anchor, float factor)
     {
         bool stars = material != null;
         if (native == null)
         {
-            // Measure both pens once per opening. Changing the active pen
-            // only changes the disc, never the backing plate or its anchor.
             var basePen = pen.Instantiate<Line2D>();
             try { skyWidth = basePen.Width * BrushPresentation.SolidWidth; }
             finally { basePen.Free(); }
@@ -75,10 +79,6 @@ internal sealed class BrushPreview : IDisposable
             var sample = (Line2D)factory.Invoke(drawings, [player, false])!;
             try { native = new(sample.Width, sample.DefaultColor, sample.Texture, sample.Material); }
             finally { sample.Free(); }
-
-            float maxWidth = Math.Max(skyWidth, native.Width);
-            badge.Size = Vector2.One * (2 * Math.Max(32, maxWidth * WidthScale.At(1) + 8));
-            badge.QueueRedraw();
         }
         if (!badge.Visible || currentMaterial != material)
         {
@@ -100,27 +100,26 @@ internal sealed class BrushPreview : IDisposable
         float scale = drawings.GetGlobalTransformWithCanvas().X.Length() /
             badge.GetGlobalTransformWithCanvas().X.Length();
         float diameter = (stars ? skyWidth : native.Width) * 2 * scale * factor;
-        float radius = badge.Size.X * .5f;
-        // Large skin brushes need a separate space to the right of the track.
-        float gap = anchor.Y - slider.End.Y;
-        float x = Mathf.Lerp(anchor.X + 14, slider.End.X + 8,
-            Mathf.SmoothStep(gap - 11, gap - 1, radius));
-        float bottom = badge.GetViewportRect().End.Y;
-        float room = (bottom - badge.GetParent<Control>().GetGlobalTransformWithCanvas().Origin.Y)
-            / badge.GetGlobalTransformWithCanvas().Y.Length();
-        badge.Position = new(x, Math.Min(anchor.Y - radius, room - radius * 2 - 4));
-        disc.Size = Vector2.One * diameter;
-        disc.Position = (badge.Size - disc.Size) * .5f;
+        badge.Position = anchor + new Vector2(Gap, -Radius);
+        // The window can reveal just the middle of a wide pen. Crop its UVs
+        // by the same ratio as the geometry so each texel keeps its true scale.
+        float visibleRadius = Math.Min(WindowRadius, diameter * .5f);
+        disc.Scale = Vector2.One * visibleRadius;
+        float fraction = diameter > WindowRadius * 2 ? WindowRadius * 2 / diameter : 1;
+        if (sampledFraction != fraction)
+        {
+            sampledFraction = fraction;
+            for (int i = 0; i < Sides; i++)
+                sampleUv[i] = (Vector2.One + circle[i] * fraction) * (Side * .5f);
+            disc.UV = sampleUv;
+        }
         badge.Show();
     }
 
-    private void DrawBadge()
-    {
-        float radius = badge.Size.X * .5f;
-        var c = badge.Size * .5f;
-        badge.DrawCircle(c, radius, new Color("0e1119e8"), true, -1, true);
-        badge.DrawArc(c, radius - 2, 0, Mathf.Tau, 64, new Color("d5bf86c0"), 1.4f, true);
-    }
+    private void DrawBacking() => badge.DrawCircle(Center, Radius, new Color("0e1119e8"), true, -1, true);
+
+    private void DrawRim() => rim.DrawArc(Center, WindowRadius, 0, Mathf.Tau, Sides,
+        new Color("d5bf86c0"), 1.4f, true);
 
     public void Hide()
     {
@@ -141,8 +140,13 @@ internal sealed class BrushPreview : IDisposable
         Hide();
         if (IsInstanceValid(badge))
         {
-            if (IsInstanceValid(disc) && disc.GetParent() == badge) badge.Draw -= DrawBadge;
+            badge.Draw -= DrawBacking;
             badge.QueueFree();
+        }
+        if (IsInstanceValid(rim))
+        {
+            rim.Draw -= DrawRim;
+            if (rim.GetParent() == null) rim.QueueFree();
         }
         if (IsInstanceValid(disc) && disc.GetParent() == null) disc.QueueFree();
         if (IsInstanceValid(swatch) && swatch.GetParent() == null) swatch.QueueFree();
