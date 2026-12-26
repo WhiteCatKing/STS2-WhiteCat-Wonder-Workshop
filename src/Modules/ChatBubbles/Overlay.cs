@@ -155,16 +155,20 @@ internal sealed class Overlay : IDisposable
                 {
                     if (mouse.Pressed && board.Active.Find(b => b.Author == author) is { } b)
                     {
-                        board.Grab(b);
+                        board.Grab(b, Time.GetTicksUsec());
                         offset = b.Center - mouse.GlobalPosition;
                     }
-                    else { board.Held = null; positions.Flush(true); }
+                    else if (board.Held?.Author == author)
+                    {
+                        board.Release(Time.GetTicksUsec());
+                        positions.Flush(true);
+                    }
                     hit.AcceptEvent();
                 }
                 if (input is InputEventMouseMotion move && board.Held?.Author == author)
                 {
                     if ((move.ButtonMask & MouseButtonMask.Left) == 0) board.Held = null;
-                    else board.Drag(move.GlobalPosition + offset);
+                    else board.Drag(move.GlobalPosition + offset, Time.GetTicksUsec());
                     hit.AcceptEvent();
                 }
             }

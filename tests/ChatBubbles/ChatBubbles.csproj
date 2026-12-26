@@ -9,6 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="GodotSharp" HintPath="$(GameDir)/data_sts2_windows_x86_64/GodotSharp.dll" />
-    <Compile Include="../../src/Modules/ChatBubbles/Board.cs;../../src/Modules/ChatBubbles/Packing.cs;../../src/Modules/ChatBubbles/Typeset.cs"/>
+    <Compile Include="../../src/Modules/ChatBubbles/Board.cs;../../src/Modules/ChatBubbles/Motion.cs;../../src/Modules/ChatBubbles/Packing.cs;../../src/Modules/ChatBubbles/Typeset.cs"/>
   </ItemGroup>
 </Project>

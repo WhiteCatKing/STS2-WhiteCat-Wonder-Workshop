@@ -15,7 +15,7 @@ internal static class Packing
 
     private static float Support(Vector2 r, Vector2 n) => (r * n).Length();
 
-    private static bool Separate(Vector2 delta, Vector2 a, Vector2 b, out Vector2 push)
+    internal static bool Separate(Vector2 delta, Vector2 a, Vector2 b, out Vector2 push)
     {
         push = default;
         if (Math.Abs(delta.X) >= a.X + b.X + Gap || Math.Abs(delta.Y) >= a.Y + b.Y + Gap) return false;

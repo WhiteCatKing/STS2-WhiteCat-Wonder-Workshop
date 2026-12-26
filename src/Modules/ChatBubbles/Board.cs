@@ -9,6 +9,15 @@ internal sealed class Balloon(ulong author, Lettering art, Vector2 target)
     internal Lettering? Next;
     internal Vector2 Target = target, Center, Origin;
     internal float Scale, Age;
+    internal Vector2 Velocity;
+    internal bool Moving, Reeling;
+    internal float Mass => MathF.Sqrt(Art.Radius.X * Art.Radius.Y) / 90;
+    internal float Reach(Vector2 viewport) => .415f * Math.Min(viewport.X, viewport.Y) + Mass * 215;
+    internal void Stop()
+    {
+        Velocity = default;
+        Moving = Reeling = false;
+    }
     internal bool Returning, Positioned;
     private float progress;
 
@@ -16,6 +25,7 @@ internal sealed class Balloon(ulong author, Lettering art, Vector2 target)
 
     internal void Replace(Lettering next)
     {
+        Stop();
         Next = next;
         Returning = true;
     }
@@ -25,7 +35,11 @@ internal sealed class Balloon(ulong author, Lettering art, Vector2 target)
         if (!Returning && progress >= 1)
         {
             Age += dt;
-            if (Age >= 10) Returning = true;
+            if (Age >= 5)
+            {
+                Stop();
+                Returning = true;
+            }
         }
         progress = Math.Clamp(progress + (Returning ? -dt / .19f : dt / .29f), 0, 1);
         Scale = progress * progress * (3 - 2 * progress);
@@ -42,7 +56,7 @@ internal sealed class Balloon(ulong author, Lettering art, Vector2 target)
 
 // A full-size reservation handles concurrent arrivals, including the interval
 // between retracting one message and growing its replacement.
-internal sealed class Board(Typeset font, Vector2 screen, Action<ulong, Vector2> remember)
+internal sealed partial class Board(Typeset font, Vector2 screen, Action<ulong, Vector2> remember)
 {
     internal readonly List<Balloon> Active = [];
     internal Balloon? Held;
@@ -64,7 +78,11 @@ internal sealed class Board(Typeset font, Vector2 screen, Action<ulong, Vector2>
             var trial = pos.ToArray();
             if (!Packing.Fit(trial, radii.ToArray(), screen, held)) continue;
             if (publish != null && !publish()) return false;
-            if (current != null) current.Replace(option);
+            if (current != null)
+            {
+                if (Held == current) Held = null;
+                current.Replace(option);
+            }
             else Active.Add(new Balloon(author, option, trial[index]));
             starts.Clear();
             for (int i = 0; i < Active.Count; i++)
@@ -85,15 +103,18 @@ internal sealed class Board(Typeset font, Vector2 screen, Action<ulong, Vector2>
         remember(b.Author, position);
     }
 
-    internal void Grab(Balloon bubble)
+    internal void Grab(Balloon bubble, ulong now)
     {
         if (bubble.Returning) return;
         Held = bubble;
+        bubble.Stop();
         bubble.Positioned = true;
-        Drag(bubble.Center);
+        samples.Clear();
+        samples.Enqueue((now, bubble.Center));
+        PlaceHeld(bubble.Center);
     }
 
-    internal void Drag(Vector2 center)
+    private void PlaceHeld(Vector2 center)
     {
         if (Held == null) return;
         int held = Active.IndexOf(Held);
@@ -124,14 +145,16 @@ internal sealed class Board(Typeset font, Vector2 screen, Action<ulong, Vector2>
             starts.Remove(b);
             Active.RemoveAt(i);
         }
+        if (Held is { Returning: true }) Held = null;
         if (Active.Count == 0) return;
+        Simulate(dt);
         settling = Math.Min(1, settling + dt / .29f);
         var p = new Vector2[Active.Count];
         var r = new Vector2[Active.Count];
         for (int i = 0; i < Active.Count; i++)
         {
             var b = Active[i];
-            var to = settling < 1 ? starts[b].Lerp(b.Target, settling * settling * (3 - 2 * settling)) : b.Target;
+            var to = settling < 1 && !b.Moving ? starts[b].Lerp(b.Target, settling * settling * (3 - 2 * settling)) : b.Target;
             p[i] = b == Held || (b.Positioned && !b.Returning) ? b.Target : b.Origin.Lerp(to, b.Scale);
             r[i] = b.Art.Radius * b.Scale;
         }

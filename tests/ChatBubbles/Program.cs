@@ -20,8 +20,8 @@ board.Step(.12f);
 Require(first.Scale is > 0 and < 1 && first.Center.X < center.X, "grow from anchor");
 board.Step(.2f);
 first.Origin = new(314, 290);
-board.Step(9.99f);
-Require(first.Center == center && first.Scale == 1, "fixed center and ten seconds");
+board.Step(4.99f);
+Require(first.Center == center && first.Scale == 1, "fixed center and five seconds");
 board.Step(.05f);
 Require(first.Returning, "expiry");
 board.Step(.25f);
@@ -29,13 +29,14 @@ Require(board.Active.Count == 0, "dismiss");
 Require(board.Offer(1, "拖动", new(250, 270)), "drag source");
 Require(board.Offer(2, "队友", new(700, 270)), "drag target");
 board.Step(1);
-board.Held = board.Active[0];
-board.Drag(new(970, 270));
+board.Active[0].Origin = new(690, 270);
+board.Grab(board.Active[0], 0);
+board.Drag(new(970, 270), 40000);
 board.Step(.05f);
 Require(board.Active[1].Target.X > 970, "fast drag cannot tunnel");
-board.Drag(new(2000, 270));
+board.Drag(new(2000, 270), 60000);
 board.Step(.05f);
-Require(board.Held.Center.X == screen.X - board.Held.Art.Radius.X, "held at wall");
+Require(board.Held!.Center.X == screen.X - board.Held.Art.Radius.X, "held at wall");
 var wall = board.Held.Center;
 Require(board.Offer(3, "生长碰撞", wall), "grow near held");
 board.Step(.5f);
@@ -76,6 +77,52 @@ void Check()
     frames++;
 }
 
+var crowd = board;
+board = new Board(layout, screen, (_, _) => { });
+Require(board.Offer(1, "好", new(455, 300)), "elastic");
+var small = board.Active[0];
+small.Origin = new(250, 300);
+board.Step(.4f);
+var large = new Balloon(2, layout.Options("下一回合出牌\n就靠你了", screen).First(), center);
+Require(large.Mass > small.Mass && large.Reach(screen) > small.Reach(screen), "mass and reach");
+board.Grab(small, 0);
+board.Drag(new(1150, 300), 60000);
+float stretched = small.Target.X;
+Require(stretched < 1150 && stretched > small.Origin.X + small.Reach(screen), "elastic resistance");
+board.Release(300000);
+Require(small.Velocity == Vector2.Zero, "pause cancels throw");
+board.Step(.05f);
+Require(small.Target.X < stretched, "spring pull");
+for (int i = 0; i < 240; i++) {board.Step(1/60f); Check();}
+Require(!small.Moving && small.Velocity == Vector2.Zero, "spring settles");
+Require(small.Center.X > small.Origin.X + small.Reach(screen) * .55f &&
+        small.Center.X < small.Origin.X + small.Reach(screen) + 10, "gentle release stops before the anchor");
+
+foreach (int hz in new[] { 20, 60, 144 })
+{
+    board = new Board(layout, screen, (_, _) => { });
+    board.Offer(1, "甲", new(320, 300));
+    board.Offer(2, "乙", new(860, 300));
+    var a = board.Active[0]; var b = board.Active[1];
+    a.Origin = b.Origin = new(610, 300);
+    board.Step(.4f);
+    board.Grab(a, 0);
+    board.Drag(new(410, 300), 20000);
+    board.Drag(new(520, 300), 40000);
+    board.Release(41000);
+    Require(a.Velocity.X > 3000, "fast release");
+    bool transfer = false, wallBounce = false;
+    for (int i = 0; i < hz * 4; i++)
+    {
+        board.Step(1f / hz);
+        Check();
+        if (b.Velocity.X > 900) transfer = true;
+        if (b.Center.X > 950 && b.Velocity.X < 0) wallBounce = true;
+    }
+    Require(transfer && wallBounce, "collision transfer and wall reflection");
+    Require(!a.Moving && !b.Moving, "eventual rest at " + hz);
+}
+board = crowd;
 var random = new Random(42);
 for (int i = 0; i < 2000; i++)
 {
@@ -84,8 +131,9 @@ for (int i = 0; i < 2000; i++)
         board.Offer((ulong)random.Next(1, 5), new string('字', random.Next(1, 45)), center);
     if (i > 28 && i % 17 == 0)
     {
-        board.Held = board.Active[0];
-        board.Drag(new(random.Next(-200, 1480), random.Next(-200, 920)));
+        board.Grab(board.Active[0], 0);
+        board.Drag(new(random.Next(-200, 1480), random.Next(-200, 920)), 30000);
+        board.Release(32000);
     }
     board.Step(.016f);
     Check();

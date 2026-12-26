@@ -18,7 +18,7 @@ internal sealed class Typeset(Func<string, float> measure, float lineHeight)
         bool wide = width > height * 5;
         if (!wide && !tall && Shape(manual, screen) is { } preferred) yield return preferred;
 
-        bool merge = tall || height * 1.36f + 20 > screen.Y;
+        bool merge = tall || height * 1.56f + 40 > screen.Y;
         var paragraphs = merge ? new[] { string.Join(" ", manual.Where(s => s.Length > 0)) } : manual;
         float total = paragraphs.Sum(measure);
         if (total <= 0 || total * lineHeight > screen.X * screen.Y) yield break;
@@ -77,13 +77,13 @@ internal sealed class Typeset(Func<string, float> measure, float lineHeight)
     {
         // Fit the corners of each line inside the ellipse, not just the middle line.
         float h = lines.Length * lineHeight;
-        float ry = h * .68f + 10;
+        float ry = h * .78f + 20;
         if (ry * 2 > screen.Y) return null;
-        float rx = 36;
+        float rx = 62;
         for (int i = 0; i < lines.Length; i++)
         {
             float y = Math.Abs((i + .5f) * lineHeight - h * .5f) + lineHeight * .46f;
-            rx = Math.Max(rx, (measure(lines[i]) * .5f + 12) / MathF.Sqrt(1 - y * y / (ry * ry)));
+            rx = Math.Max(rx, (measure(lines[i]) * .56f + 25) / MathF.Sqrt(1 - y * y / (ry * ry)));
         }
         return rx * 2 <= screen.X ? new(lines, new(rx, ry)) : null;
     }
