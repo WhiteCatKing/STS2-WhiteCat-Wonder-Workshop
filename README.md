@@ -2,9 +2,9 @@
 
 《杀戮尖塔 2》的本地界面 Mod。各模块独立开发。星空开关支持 Steam 房间和 Windows 本机双开。
 
-**v0.20.0**　请先启用 [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295) 和 [律析 RitsuMetrics](https://steamcommunity.com/sharedfiles/filedetails/?id=3764641362)。两个前置均需单独安装。清单只声明两个前置的标识，版本由它们各自的兼容要求决定。
+**v0.21.0**　请先启用 [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295) 和 [律析 RitsuMetrics](https://steamcommunity.com/sharedfiles/filedetails/?id=3764641362)。两个前置均需单独安装。清单只声明两个前置的标识，版本由它们各自的兼容要求决定。
 
-[实时排名](src/Modules/PartyRanking/README.md) 在左上角显示双条。红条显示当前生命与上限，蓝条显示律析数值及占比。榜首拥有动态金冠、星芒和金色流光条。排名上升时，整行抬起放大，越过其他玩家后回弹落位。点击顶部指标名可直接切换，点击最下方的「排名设置」可在律析中选指标、开关实时排名或隐藏百分比。律析默认快捷键为 F10。关闭实时排名后，联机恢复原版玩家栏，单人移除附加栏。
+[实时排名](src/Modules/PartyRanking/README.md) 采用转播席布局。左侧沿用游戏头像，血条内显示生命，格挡时变蓝，右侧对齐占比与数值。榜首常驻放大，头像边缘呼吸发光。标题旁的「状态栏显示」可展开或收起所有玩家的状态抽屉。给队友选目标时，本机固定排名和点击位置，选完后再换位。点击顶部指标名可直接切换，点击最下方的「排名设置」可在律析中选指标、开关实时排名或隐藏百分比。律析默认快捷键为 F10。关闭实时排名后，联机恢复原版玩家栏，单人移除附加栏。
 
 单人和联机统一从原宽调到 6 倍。笔迹加粗时，星空拖尾仍沿笔尖中心移动，光带保持原宽。
 

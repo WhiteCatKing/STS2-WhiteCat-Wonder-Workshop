@@ -1,132 +1,125 @@
 using Godot;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 
 namespace OppressiveCombatUI.Modules.PartyRanking;
 
 internal sealed class PlayerRow : IDisposable
 {
-    internal const int Step = 110;
+    private const float Winner = 1.07f;
     private readonly Player player;
-    private readonly Control root, body, meter;
+    private readonly Control root, body, meter, icon;
     private readonly NMultiplayerPlayerState? native;
-    private readonly Control? health;
-    private readonly uint originalLayer;
-    private readonly List<Placement> layout = [];
-    private readonly Label life, amount, percent, block;
+    private readonly Control? health, top, reticle;
+    private readonly uint healthLayer, topLayer;
+    private readonly Vector2 origin, iconOrigin, iconScale, fittedIcon, fittedScale;
+    private readonly Vector2 hitSize, reticleSize, reticleOrigin, pivot;
+    // Vanilla border textures protrude 10 px beyond the reticle and have a 2 px transparent edge.
+    private static readonly Vector2 Inset = new(8, 8);
     private readonly RowArt art;
-    private readonly Vector2 origin;
+    private readonly StatusDrawer drawer;
     private readonly int baseZ;
     private int lastZ;
-    private float lastScale = 1;
+    private float scale = 1, startScale = 1, progress = 1, lift, startLift, start, y;
     private Vector2 last;
-    private float start, y, lift, startLift, startScale = 1, share;
-    private ulong moved;
     private bool rising, placed;
     private int slot = -1;
+    internal int Desired { get; set; }
     internal ulong Id => player.NetId;
+    internal float Extra => drawer.Height * (slot == 0 ? Winner : 1);
+    private readonly List<(CanvasItem Item, Material? Material)> tinted = [];
+    private ShaderMaterial? gray;
 
-    // Store per-node edits independently so another mod's later changes survive disposal.
-    private sealed class Placement(Control node, Vector2 position, Vector2 scale)
-    {
-        private readonly Vector2 origin = node.Position, originalScale = node.Scale;
-        internal void Apply()
-        {
-            node.Position = position;
-            node.Scale = scale;
-        }
-        internal bool Owned => GodotObject.IsInstanceValid(node) &&
-            node.Position.IsEqualApprox(position) && node.Scale.IsEqualApprox(scale);
-        internal void Restore()
-        {
-            if (!GodotObject.IsInstanceValid(node)) return;
-            if (node.Position.IsEqualApprox(position)) node.Position = origin;
-            if (node.Scale.IsEqualApprox(scale)) node.Scale = originalScale;
-        }
-    }
-
-    internal PlayerRow(Player player, NMultiplayerPlayerState? native, Control root, Font font, Action<Exception> fail)
+    internal PlayerRow(Player player, NMultiplayerPlayerState? native, Control root, Font font, int seat, Action<Exception> fail)
     {
         this.player = player;
         this.native = native;
-        origin = native?.Position ?? Vector2.Zero;
         this.root = root;
+        origin = native?.Position ?? Vector2.Zero;
         if (native != null)
         {
             body = native;
             if (!body.Scale.IsEqualApprox(Vector2.One) || body.HasNode("OCU_Meter") || body.ClipContents)
                 throw new InvalidOperationException("Native player row already has a custom layout.");
             health = body.GetNode<Control>("%HealthBar");
-            originalLayer = health.VisibilityLayer;
-            if (originalLayer == 0) throw new InvalidOperationException("Another UI owns the player health bar.");
-            var icon = body.GetNode<Control>("%CharacterIcon");
-            var top = body.GetNode<Control>("TopInfoContainer");
-            var iconScale = icon.Scale * 1.24f;
-            layout.Add(new(icon, RowArt.Center - icon.Size * iconScale * .5f - icon.PivotOffset * (Vector2.One - iconScale), iconScale));
-            layout.Add(new(top, new(88, 0), top.Scale));
-            foreach (var name in new[] { "%TurnEndIndicator", "%DisconnectedIndicator", "%NetworkProblemIndicator" })
-            {
-                var indicator = body.GetNode<Control>(name);
-                if (indicator.GetParent() == body)
-                    layout.Add(new(indicator, indicator.Position + new Vector2(4, 24), indicator.Scale));
-            }
+            top = body.GetNode<Control>("TopInfoContainer");
+            healthLayer = health.VisibilityLayer;
+            topLayer = top.VisibilityLayer;
+            if (healthLayer == 0 || topLayer == 0) throw new InvalidOperationException("Another UI owns player information.");
+            icon = body.GetNode<Control>("%CharacterIcon");
+            reticle = body.GetNode<Control>("%SelectionReticle");
+            reticleSize = reticle.Size;
+            reticleOrigin = reticle.Position;
+            pivot = reticle.PivotOffset;
+            hitSize = native.Hitbox.Size;
         }
         else
         {
             body = new Control { Name = "Solo", MouseFilter = Control.MouseFilterEnum.Ignore };
             root.AddChild(body);
-            body.AddChild(new TextureRect
+            icon = new TextureRect
             {
-                Texture = player.Character.IconTexture, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                Position = RowArt.Center - new Vector2(30, 30), Size = new(60, 60), MouseFilter = Control.MouseFilterEnum.Ignore
-            });
-            var name = Text(body, font, 22, new Color("ffd56b"), new(88, 0), 248, HorizontalAlignment.Left);
-            name.Text = player.Character.Title.GetFormattedText();
+                Texture = player.Character.IconTexture,
+                Size = new(60, 60),
+                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                MouseFilter = Control.MouseFilterEnum.Ignore
+            };
+            body.AddChild(icon);
         }
+        iconOrigin = icon.Position;
+        iconScale = icon.Scale;
+        fittedScale = iconScale * 60 / Math.Max(1, Math.Max(icon.Size.X * iconScale.X, icon.Size.Y * iconScale.Y));
+        fittedIcon = RowArt.Center - icon.Size * fittedScale * .5f - icon.PivotOffset * (Vector2.One - fittedScale);
         baseZ = lastZ = body.ZIndex;
-        meter = new Control { Name = "OCU_Meter", MouseFilter = Control.MouseFilterEnum.Ignore };
-        art = new RowArt(meter, fail);
-        life = Text(meter, font, 19, Colors.White, new(125, 30), 162);
-        block = Text(meter, font, 16, Colors.White, new(273, 30), 56);
-        amount = Text(meter, font, 20, Colors.White, new(126, 62), 111, HorizontalAlignment.Left);
-        percent = Text(meter, font, 20, Colors.White, new(237, 62), 82, HorizontalAlignment.Right);
+        meter = new Control { Name = "OCU_Meter", Size = RowArt.Size, MouseFilter = Control.MouseFilterEnum.Ignore };
         body.AddChild(meter);
         body.MoveChild(meter, 0);
+        art = new RowArt(meter, font, player, seat, native, fail);
+        drawer = new StatusDrawer(meter, font, fail);
     }
 
-    private static Label Text(Control parent, Font font, int size, Color color, Vector2 at, float width,
-        HorizontalAlignment align = HorizontalAlignment.Center)
+    internal bool CanTarget(NTargetManager manager)
     {
-        var label = new Label
+        // Some target modes accept only non-creature objects such as a merchant.
+        try { return native != null && manager.AllowedToTargetNode(native); }
+        catch (ArgumentOutOfRangeException) { return false; }
+    }
+    internal void Update(Metrics.Score score) => art.Score(score);
+
+    internal void Refresh()
+    {
+        art.Refresh();
+        drawer.Refresh(player);
+    }
+
+    private void SetGray(bool dead)
+    {
+        if (dead == (tinted.Count > 0)) return;
+        if (!dead)
         {
-            Position = at, Size = new(width, 32), ClipText = true, HorizontalAlignment = align,
-            VerticalAlignment = VerticalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore,
-            LabelSettings = new LabelSettings { Font = font, FontColor = color, FontSize = size,
-                OutlineSize = 5, OutlineColor = new Color("0b1017ee") }
-        };
-        parent.AddChild(label);
-        return label;
-    }
-
-    internal void Update(Metrics.Score score)
-    {
-        share = Mathf.Clamp(score.Share, 0, 1);
-        amount.Text = score.Amount;
-        percent.Text = score.Percent;
-        amount.LabelSettings!.FontSize = score.Amount.Length > 9 ? 15 : 20;
-        amount.Size = new(score.Percent.Length == 0 ? 194 : 111, 32);
-    }
-
-    internal void MoveTo(int rank)
-    {
-        if (slot == rank) return;
-        if (slot < 0) y = rank * Step;
-        rising = rank < slot;
-        start = y;
-        startLift = lift;
-        startScale = lastScale;
-        moved = Time.GetTicksMsec();
-        slot = rank;
+            foreach (var (item, original) in tinted)
+                if (GodotObject.IsInstanceValid(item) && item.Material == gray) item.Material = original;
+            tinted.Clear();
+            return;
+        }
+        gray ??= new ShaderMaterial { Shader = new Shader { Code = """
+            shader_type canvas_item;
+            void fragment() {
+                float y = dot(COLOR.rgb, vec3(0.299, 0.587, 0.114));
+                COLOR.rgb = vec3(y);
+            }
+            """ } };
+        void Tint(CanvasItem item)
+        {
+            tinted.Add((item, item.Material));
+            item.Material = gray;
+            foreach (var child in item.GetChildren().OfType<CanvasItem>()) Tint(child);
+        }
+        Tint(meter);
+        Tint(icon);
+        if (reticle != null) Tint(reticle);
     }
 
     private static float Ease(float x)
@@ -135,69 +128,100 @@ internal sealed class PlayerRow : IDisposable
         return x * x * (3 - 2 * x);
     }
 
-    private float Pose(float elapsed)
+    internal void Layout(float dt, bool open, bool locked, bool justLocked)
     {
-        float end = slot * Step;
-        if (!rising)
+        if (locked && slot >= 0)
         {
-            y = Mathf.Lerp(start, end, Ease((elapsed - .14f) / .36f));
-            lift = Mathf.Lerp(startLift, 0, Ease(elapsed / .19f));
-            return Mathf.Lerp(startScale, 1, Ease(elapsed / .19f));
+            // Never leave two hitboxes superimposed when a selection starts mid-swap.
+            if (justLocked) progress = 1;
+            return;
         }
-
-        // Take the whole row out of the stack, carry it over the intervening
-        // players, then let its weight settle. Retarget from the last rendered pose.
-        float take = Ease(elapsed / .16f);
-        float travel = Ease((elapsed - .14f) / .34f);
-        float land = Ease((elapsed - .46f) / .16f);
-        float rebound = Mathf.Sin(Mathf.Clamp((elapsed - .62f) / .13f, 0, 1) * Mathf.Pi);
-        lift = Mathf.Lerp(startLift, 1, take) * (1 - land);
-        y = Mathf.Lerp(start - 7 * take, end - 5, travel) + 5 * land - 1.6f * rebound;
-        return Mathf.Lerp(Mathf.Lerp(startScale, 1.135f, take), 1, land) + .014f * rebound;
+        drawer.Animate(open, dt);
+        if (slot == Desired) return;
+        rising = Desired < slot;
+        progress = slot < 0 ? 1 : 0;
+        (start, startLift, startScale, slot) = (y, lift, scale, Desired);
     }
 
-    internal void Draw(ulong now, NMultiplayerPlayerStateContainer parent)
+    internal int Slot => slot;
+
+    private void Pose(float end, float dt)
+    {
+        progress = Math.Min(1, progress + dt / .51f);
+        float final = slot == 0 ? Winner : 1;
+        if (progress >= 1) { (y, lift, scale) = (end, 0, final); return; }
+        if (!rising)
+        {
+            float fall = Ease((progress - .205f) / .605f);
+            y = Mathf.Lerp(start, end, fall);
+            lift = startLift * (1 - Ease(progress / .2f));
+            scale = Mathf.Lerp(startScale, final, fall);
+            return;
+        }
+        float take = Ease(progress / .21f), travel = Ease((progress - .19f) / .542f);
+        float land = Ease((progress - .698f) / .154f), hit = land - Ease((progress - .852f) / .148f);
+        lift = Mathf.Lerp(startLift, 1, take) * (1 - land);
+        y = Mathf.Lerp(start, end, travel) - 6 * lift + 3 * hit;
+        scale = Mathf.Lerp(Mathf.Lerp(startScale, 1.14f, take), final, land) - .022f * hit;
+    }
+
+    internal void Draw(ulong now, float dt, float end, NMultiplayerPlayerStateContainer parent)
     {
         if (!GodotObject.IsInstanceValid(body) || !GodotObject.IsInstanceValid(meter) ||
             body.GetParent() != (native != null ? parent : root) || meter.GetParent() != body ||
-            (placed && (!body.Position.IsEqualApprox(last) || !body.Scale.IsEqualApprox(Vector2.One * lastScale)
-                || body.ZIndex != lastZ || layout.Exists(item => !item.Owned)
-                || (health != null && (!GodotObject.IsInstanceValid(health) || health.VisibilityLayer != 0)))))
+            (placed && (!body.Position.IsEqualApprox(last) || !body.Scale.IsEqualApprox(Vector2.One * scale)
+                || body.ZIndex != lastZ || !icon.Position.IsEqualApprox(fittedIcon) || !icon.Scale.IsEqualApprox(fittedScale)
+                || (health != null && (health.VisibilityLayer != 0 || top!.VisibilityLayer != 0)))))
             throw new InvalidOperationException("Player row was replaced or moved by another UI.");
         if (!placed)
         {
-            foreach (var item in layout) item.Apply();
-            if (health != null) health.VisibilityLayer = 0;
             placed = true;
+            icon.Position = fittedIcon;
+            icon.Scale = fittedScale;
+            if (health != null) { health.VisibilityLayer = 0; top!.VisibilityLayer = 0; }
         }
-
-        float elapsed = Math.Max(0, ((long)now - (long)moved) * .001f);
-        lastScale = Pose(elapsed);
+        Pose(end, dt);
         lastZ = baseZ + (lift > 0 ? 6 : 0);
-        var offset = new Vector2(-4 + 42 * lift, 46 + y - (lastScale - 1) * 48);
-        last = (native != null ? root.Position + offset - parent.Position : offset) + body.PivotOffset * (lastScale - 1);
+        var offset = new Vector2(10 * lift, 44 + y - (scale - 1) * RowArt.Size.Y / 2);
+        last = (native != null ? root.Position + offset - parent.Position : offset) + body.PivotOffset * (scale - 1);
         body.Position = last;
-        body.Scale = Vector2.One * lastScale;
+        body.Scale = Vector2.One * scale;
         body.ZIndex = lastZ;
-        var creature = player.Creature;
-        int hp = creature.CurrentHp, max = creature.MaxHp, armor = creature.Block;
-        if (art.HealthChanged(hp, max, armor))
+        if (native != null)
         {
-            life.Text = $"{hp} / {max}";
-            block.Text = armor > 0 ? armor.ToString() : "";
+            // Vanilla writes a deferred width on focus. Use local coordinates throughout, including while lifted.
+            native.Hitbox.Size = RowArt.Size;
+            reticle!.Size = RowArt.Size - 2 * Inset;
+            reticle.PivotOffset = reticle.Size / 2;
+            reticle.Position = Inset;
+            reticle.Scale = Vector2.One;
         }
-        art.Update(now, hp, max, armor, share, slot == 0, lift, rising ? elapsed : 2);
+        SetGray(player.Creature.IsDead);
+        art.Animate(now, dt, slot == 0, lift);
     }
 
     public void Dispose()
     {
+        SetGray(false);
         if (native == null || !GodotObject.IsInstanceValid(native)) return;
         if (placed)
         {
-            foreach (var item in layout) item.Restore();
-            if (GodotObject.IsInstanceValid(health) && health!.VisibilityLayer == 0) health.VisibilityLayer = originalLayer;
+            if (GodotObject.IsInstanceValid(icon))
+            {
+                if (icon.Position.IsEqualApprox(fittedIcon)) icon.Position = iconOrigin;
+                if (icon.Scale.IsEqualApprox(fittedScale)) icon.Scale = iconScale;
+            }
+            if (GodotObject.IsInstanceValid(health) && health!.VisibilityLayer == 0) health.VisibilityLayer = healthLayer;
+            if (GodotObject.IsInstanceValid(top) && top!.VisibilityLayer == 0) top.VisibilityLayer = topLayer;
+            if (GodotObject.IsInstanceValid(native.Hitbox) && native.Hitbox.Size == RowArt.Size) native.Hitbox.Size = hitSize;
+            if (GodotObject.IsInstanceValid(reticle))
+            {
+                if (reticle!.PivotOffset == RowArt.Size / 2 - Inset) reticle.PivotOffset = pivot;
+                if (reticle.Size == RowArt.Size - 2 * Inset) reticle.Size = reticleSize;
+                if (reticle.Position == Inset) reticle.Position = reticleOrigin;
+            }
             if (native.Position.IsEqualApprox(last)) native.Position = origin;
-            if (native.Scale.IsEqualApprox(Vector2.One * lastScale)) native.Scale = Vector2.One;
+            if (native.Scale.IsEqualApprox(Vector2.One * scale)) native.Scale = Vector2.One;
             if (native.ZIndex == lastZ) native.ZIndex = baseZ;
         }
         if (GodotObject.IsInstanceValid(meter))

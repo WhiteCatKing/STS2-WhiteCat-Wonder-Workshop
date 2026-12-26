@@ -1,4 +1,7 @@
 using Godot;
+using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Potions;
+using MegaCrit.Sts2.Core.Models.Potions;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
@@ -26,7 +29,19 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
     private Array? menu;
     private DashboardRenderContext? previous;
     private int selection = -1;
-    private bool hidden;
+    private bool hidden, locked, picking;
+    private NPotionPopup? potionMenu;
+    private SceneTree? tree;
+    private void ObservePopup(Node node)
+    {
+        // Foul Potion resolves on everyone without starting the single-target arrow.
+        if (node is NPotionPopup popup && popup.GetParent() is NPotionHolder { Potion.Model: FoulPotion })
+            potionMenu = popup;
+    }
+    private static bool showPowers = true;
+    private readonly Button toggle = new() { Name = "StatusToggle", ToggleMode = true, ButtonPressed = showPowers };
+    private ulong previousFrame;
+    private readonly List<PlayerRow> visual = [];
 
     internal void Mount(IReadOnlyList<Player> players)
     {
@@ -38,9 +53,22 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         var top = parent.GetNodeOrNull<Control>("TopBar");
         parent.MoveChild(root, Math.Max(list.GetIndex(), top?.GetIndex() ?? 0) + 1);
         var font = Metrics.Selector(window).GetThemeFont("font");
-        ButtonStyle(picker, font, 21, new Color("ffe4a2"));
+        ButtonStyle(picker, font, 21, Colors.White);
         ButtonStyle(settings, font, 18, new Color("bcd0d3"));
-        picker.Position = new(0, 0);
+        ButtonStyle(toggle, font, 16, new Color("d4e4e7"));
+        toggle.Alignment = HorizontalAlignment.Right;
+        foreach (var style in new[] { "normal", "hover", "pressed", "focus", "hover_pressed" })
+            toggle.AddThemeStyleboxOverride(style, new StyleBoxEmpty { ContentMarginRight = 28 });
+        toggle.Draw += () =>
+        {
+            var pos = new Vector2(toggle.Size.X - 21, 8);
+            toggle.DrawRect(new Rect2(pos, new(17, 17)), new Color("071520cc"));
+            toggle.DrawRect(new Rect2(pos, new(17, 17)), new Color("cde1e8"), false, 1.5f, true);
+            if (toggle.ButtonPressed)
+                toggle.DrawPolyline([pos + new Vector2(3, 8), pos + new Vector2(7, 12), pos + new Vector2(14, 4)], new Color("91e6ed"), 2.4f, true);
+        };
+        toggle.Toggled += value => showPowers = value;
+        root.AddChild(toggle);
         Decorate(picker, true);
         Decorate(settings, false);
         picker.ItemSelected += Choose;
@@ -51,10 +79,17 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         foreach (var player in players)
         {
             var state = players.Count == 1 ? null : native[player.NetId];
-            var row = new PlayerRow(player, state, root, font, fail);
+            var row = new PlayerRow(player, state, root, font, rows.Count, fail);
             rows.Add(row);
         }
-        settings.Position = new(0, 41 + PlayerRow.Step * players.Count);
+        visual.AddRange(rows);
+        if (rows.Count > 1)
+        {
+            tree = root.GetTree();
+            tree.NodeAdded += ObservePopup;
+            if (top != null)
+                foreach (var popup in top.FindChildren("*", "Control", true, false).OfType<NPotionPopup>()) ObservePopup(popup);
+        }
         settings.Size = new(118, 30);
         // Visible is RitsuMetrics' refresh/auto-hide switch. Keep it entirely under its control.
         hidden = true;
@@ -65,11 +100,16 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
 
     private static void Decorate(Button button, bool header)
     {
-        var ink = new Color(header ? "ffd77b" : "bdd8df");
+        var ink = new Color(header ? "e0eeee" : "bdd8df");
         button.Draw += () =>
         {
             var p = new Vector2(12, button.Size.Y / 2);
-            if (header) RowArt.Bars(button, p - new Vector2(8, 0), ink);
+            if (header)
+            {
+                RowArt.Bars(button, p - new Vector2(8, 0), ink);
+                float x = button.Size.X - 11;
+                button.DrawPolyline([new(x - 5, 14), new(x, 19), new(x + 5, 14)], ink, 2, true);
+            }
             else
             {
                 button.DrawArc(p, 7, 0, Mathf.Tau, 24, ink, 2, true);
@@ -79,14 +119,6 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
                     var axis = Vector2.FromAngle(i * Mathf.Pi / 4);
                     button.DrawLine(p + axis * 7, p + axis * 10, ink, 3, true);
                 }
-            }
-            float x = button.Size.X + 4;
-            if (x < 307)
-            {
-                var end = new Color(ink, .07f);
-                var line = new Color(ink, .72f);
-                button.DrawPolygon([new(x,p.Y-1),new(323,p.Y-1),new(323,p.Y+1),new(x,p.Y+1)], [line,end,end,line]);
-                button.DrawColoredPolygon([new(x,p.Y-4),new(x+4,p.Y),new(x,p.Y+4),new(x-4,p.Y)],ink);
             }
         };
     }
@@ -140,22 +172,38 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
             foreach (var item in options) picker.AddItem(item.Name);
             menu = current;
             selection = -1;
+            toggle.Text = LocManager.Instance.Language switch
+            {
+                "zhs" => "状态栏显示",
+                "zht" => "狀態欄顯示",
+                "jpn" => "状態表示",
+                "kor" => "상태 표시",
+                _ => "Status effects"
+            };
             settings.Text = LocManager.Instance.Language switch
             {
-                "zhs" => "排名设置", "zht" => "排名設定", "jpn" => "順位設定", "kor" => "순위 설정", _ => "Settings"
+                "zhs" => "排名设置",
+                "zht" => "排名設定",
+                "jpn" => "順位設定",
+                "kor" => "순위 설정",
+                _ => "Settings"
             };
         }
         bool changed = selection != title.Selected;
         selection = title.Selected;
         int i = Array.FindIndex(options, option => option.Index == selection);
         if (i < 0) throw new InvalidOperationException("Unknown RitsuMetrics meter selection.");
-        if (changed || !picker.Text.EndsWith("▾"))
+        if (changed || picker.Text != options[i].Name)
         {
             picker.Select(i);
-            picker.Text = options[i].Name + "  ▾";
+            picker.Text = options[i].Name;
             float width = picker.GetThemeFont("font").GetStringSize(picker.Text, fontSize: 21).X;
-            picker.Size = new(Math.Min(332, width + 38), 33);
+            picker.ClipText = true;
+            picker.Size = new(Math.Min(222, width + 56), 33);
+            toggle.Position = new(228, 0);
+            toggle.Size = new(130, 33);
         }
+        foreach (var row in rows) row.Refresh();
         if (Metrics.Read(window) is not { } context || (!changed && ReferenceEquals(previous, context))) return;
         previous = context;
         // Preserve RitsuMetrics' ordering. Keep a row even for players awaiting their first snapshot.
@@ -165,12 +213,12 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         {
             if (!pending.Remove(score.Id, out var row)) continue;
             row.Update(score);
-            row.MoveTo(rank++);
+            row.Desired = rank++;
         }
         foreach (var row in pending.Values)
         {
             row.Update(new(row.Id, "0", "", 0));
-            row.MoveTo(rank++);
+            row.Desired = rank++;
         }
     }
 
@@ -180,11 +228,30 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         root.Visible = solo || list.IsVisibleInTree();
         root.Modulate = solo ? Colors.White : list.Modulate;
         root.Position = new(16 + (solo ? 0 : Math.Min(0, list.Position.X)), 85);
-        foreach (var row in rows) row.Draw(now, list);
+        float dt = previousFrame == 0 ? 0 : Math.Min(.1f, (now - previousFrame) * .001f);
+        previousFrame = now;
+        var manager = NTargetManager.Instance;
+        bool targeting = !solo && manager is { IsInSelection: true };
+        // Ask vanilla about the actual target, including mixed-target potions and modded filters.
+        if (!targeting) picking = false;
+        else if (!picking) picking = rows.Any(row => row.CanTarget(manager!));
+        bool freeze = picking || (GodotObject.IsInstanceValid(potionMenu) && !potionMenu!.IsMarkedForRemoval
+            && potionMenu.IsVisibleInTree());
+        foreach (var row in rows) row.Layout(dt, showPowers, freeze, freeze && !locked);
+        locked = freeze;
+        visual.Sort((a, b) => a.Slot.CompareTo(b.Slot));
+        float y = 0;
+        foreach (var row in visual)
+        {
+            row.Draw(now, dt, y, list);
+            y += 97 + row.Extra;
+        }
+        settings.Position = new(0, 39 + y);
     }
 
     public void Dispose()
     {
+        if (GodotObject.IsInstanceValid(tree)) tree!.NodeAdded -= ObservePopup;
         if (hidden && GodotObject.IsInstanceValid(window))
         {
             if (window.VisibilityLayer == 0) window.VisibilityLayer = layer;

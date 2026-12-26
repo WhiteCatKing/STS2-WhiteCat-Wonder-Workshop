@@ -1,0 +1,86 @@
+using Godot;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Powers;
+
+namespace OppressiveCombatUI.Modules.PartyRanking;
+
+// Mirror the same visible powers as NPowerContainer. No second NPower, event subscriptions or hitboxes.
+internal sealed class StatusDrawer
+{
+    private const int Columns = 10, Cell = 34;
+    private readonly record struct Badge(Texture2D Icon, string Count, Color Color);
+    private readonly List<Badge> badges = [];
+    private readonly Control clip, content;
+    private readonly Font font;
+    private float height, start, target, time;
+    internal float Height => height;
+
+    internal StatusDrawer(Control meter, Font font, Action<Exception> fail)
+    {
+        this.font = font;
+        clip = new Control
+        {
+            Name = "StatusDrawer",
+            Position = new(0, RowArt.Size.Y),
+            Visible = false,
+            ClipContents = true,
+            MouseFilter = Control.MouseFilterEnum.Ignore
+        };
+        content = new Control { Name = "Powers", MouseFilter = Control.MouseFilterEnum.Ignore };
+        meter.AddChild(clip);
+        clip.AddChild(content);
+        content.Draw += () => { try { Paint(); } catch (Exception e) { fail(e); } };
+    }
+
+    internal void Refresh(Player player)
+    {
+        int index = 0;
+        bool changed = false;
+        foreach (var power in player.Creature.Powers)
+        {
+            if (!power.IsVisible || power.Icon is not { } icon) continue;
+            var badge = new Badge(icon, power.StackType == PowerStackType.Counter ? power.DisplayAmount.ToString() : "",
+                power.AmountLabelColor);
+            if (index == badges.Count) { badges.Add(badge); changed = true; }
+            else if (badges[index] != badge) { badges[index] = badge; changed = true; }
+            index++;
+        }
+        if (index < badges.Count) { badges.RemoveRange(index, badges.Count - index); changed = true; }
+        if (changed) content.QueueRedraw();
+    }
+
+    internal void Animate(bool open, float dt)
+    {
+        float next = open && badges.Count > 0 ? 6 + Cell * ((badges.Count + Columns - 1) / Columns) : 0;
+        if (next != target)
+        {
+            start = height;
+            target = next;
+            time = 0;
+        }
+        if (height == target) return;
+        time = Math.Min(1, time + dt / .21f);
+        height = Mathf.Lerp(start, target, time * time * (3 - 2 * time));
+        clip.Visible = height > 0;
+        clip.Size = new(RowArt.Size.X, height);
+        // The entire sheet emerges from behind the main row.
+        content.Position = new(0, target == 0 ? height - start : Math.Min(0, height - target));
+    }
+
+    private void Paint()
+    {
+        if (badges.Count == 0) return;
+        int lines = (badges.Count + Columns - 1) / Columns;
+        content.DrawRect(new(0, 0, RowArt.Size.X, 6 + Cell * lines), new Color("0b1621ca"));
+        for (int i = 0; i < badges.Count; i++)
+        {
+            var badge = badges[i];
+            var at = new Vector2(11 + i % Columns * Cell, 4 + i / Columns * Cell);
+            content.DrawTextureRect(badge.Icon, new Rect2(at, new(29, 29)), false);
+            if (badge.Count.Length == 0) continue;
+            int size = badge.Count.Length > 3 ? 11 : 15;
+            content.DrawStringOutline(font, at + new Vector2(-1, 29), badge.Count, HorizontalAlignment.Right, 33, size, 4, Colors.Black);
+            content.DrawString(font, at + new Vector2(-1, 29), badge.Count, HorizontalAlignment.Right, 33, size, badge.Color);
+        }
+    }
+}

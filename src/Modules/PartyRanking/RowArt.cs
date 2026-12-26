@@ -1,212 +1,218 @@
 using Godot;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Models.Powers;
 
 namespace OppressiveCombatUI.Modules.PartyRanking;
 
-// Local coordinates are shared by both the solo row and the live multiplayer node.
 internal sealed class RowArt
 {
-    internal static readonly Vector2 Center = new(42, 58);
-    private static readonly Color Ink = new("08121c"), Pale = new("ffedb0"), Gold = new("f3b649"),
-        Bronze = new("885025"), Ice = new("a6e4ed"), Blue = new("478da5");
-    private readonly Control plate, lights;
-    private int health = -1, maximum, armor;
-    private float lift, elapsed, clock, shownHealth, shownShare;
-    private bool leader;
-    private ulong previous, nextFrame;
+    internal static readonly Vector2 Size = new(358, 78), Center = new(34, 39);
+    private static readonly Color[] Palette = [new("91e6ed"), new("ff967d"), new("e8c695"), new("c5b6f5")];
+    private readonly Control plate, halo;
+    private readonly Font font;
+    private readonly Color accent;
+    private readonly Player player;
+    private readonly Label? name;
+    private readonly TextureRect? location;
+    private readonly string soloName;
+    private Metrics.Score score;
+    private float shown, pulse, lift;
+    private ulong haloFrame;
+    private record struct Values(string Name, int Hp, int Max, int Block, int Poison, int Doom,
+        int Energy, int Hand, int Stars, Texture2D? Location);
+    private Values data;
 
-    internal RowArt(Control plate, Action<Exception> fail)
+    internal RowArt(Control plate, Font font, Player player, int seat, Control? native, Action<Exception> fail)
     {
         this.plate = plate;
-        lights = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
-        plate.AddChild(lights);
+        this.font = font;
+        this.player = player;
+        name = native?.GetNode<Label>("%NameplateLabel");
+        location = native?.GetNode<TextureRect>("%LocationIcon");
+        soloName = player.Character.Title.GetFormattedText();
+        accent = Palette[seat % Palette.Length];
+        halo = new Control { Name = "Halo", MouseFilter = Control.MouseFilterEnum.Ignore };
+        plate.AddChild(halo);
         plate.Draw += () => { try { Paint(); } catch (Exception e) { fail(e); } };
-        lights.Draw += () => { try { Light(); } catch (Exception e) { fail(e); } };
+        halo.Draw += () => { try { Glow(); } catch (Exception e) { fail(e); } };
     }
 
-    internal bool HealthChanged(int hp, int max, int block) => health != hp || maximum != max || armor != block;
-
-    internal void Update(ulong now, int hp, int max, int block, float fraction, bool first, float height, float age)
+    internal void Score(Metrics.Score value)
     {
-        float hpRatio = Mathf.Clamp((float)hp / Math.Max(1, max), 0, 1);
-        float delta = (now - previous) * .001f;
-        float nextHp = previous == 0 ? hpRatio : Mathf.MoveToward(shownHealth, hpRatio, 1.55f * delta);
-        float nextShare = previous == 0 ? fraction : Mathf.MoveToward(shownShare, fraction, 3.4f * delta);
-        bool changed = previous == 0 || HealthChanged(hp, max, block) || leader != first || lift != height
-            || nextHp != shownHealth || nextShare != shownShare;
-        (health, maximum, armor) = (hp, max, block);
-        (shownHealth, shownShare) = (nextHp, nextShare);
-        bool animate = first || age < 1.04f || elapsed < 1.04f;
-        (leader, lift, elapsed, previous) = (first, height, age, now);
-        if (changed) plate.QueueRedraw();
-        if (changed || (animate && now >= nextFrame))
-        {
-            nextFrame = now + 24;
-            clock = now * .001f;
-            lights.QueueRedraw();
-        }
+        if (score == value) return;
+        score = value;
+        plate.QueueRedraw();
     }
 
-    private static Color Alpha(Color color, float a) => new(color.R, color.G, color.B, Mathf.Clamp(a, 0, 1));
+    internal void Refresh()
+    {
+        var c = player.Creature;
+        var state = player.PlayerCombatState;
+        var poison = c.GetPower<PoisonPower>();
+        int damage = poison is { IsVisible: true } ? poison.CalculateTotalDamageNextTurn() : 0;
+        var doom = c.GetPower<DoomPower>();
+        int stars = state != null && (player.Character is Regent || state.Stars > 0) ? state.Stars : -1;
+        var next = new Values(name?.Text ?? soloName, c.CurrentHp, c.MaxHp, c.Block,
+            damage, doom is { IsVisible: true } ? doom.Amount : 0,
+            state?.Energy ?? -1, state?.Hand.Cards.Count ?? -1, stars,
+            location?.IsVisibleInTree() == true ? location.Texture : null);
+        if (next == data) return;
+        data = next;
+        plate.QueueRedraw();
+    }
 
-    private static Vector2[] Cut(float x, float y, float w, float h, float b) =>
-        [new(x+b,y), new(x+w-b,y), new(x+w,y+b), new(x+w,y+h-b),
-         new(x+w-b,y+h), new(x+b,y+h), new(x,y+h-b), new(x,y+b)];
+    internal void Animate(ulong now, float dt, bool first, float height)
+    {
+        float share = Mathf.MoveToward(shown, Mathf.Clamp(score.Share, 0, 1), dt * 3.4f);
+        if (share != shown || height != lift)
+        {
+            shown = share;
+            lift = height;
+            plate.QueueRedraw();
+        }
+        halo.Visible = first && !player.Creature.IsDead;
+        if (!halo.Visible || now < haloFrame) return;
+        haloFrame = now + 32;
+        pulse = .72f + .28f * Mathf.Cos(now * Mathf.Tau / 2650);
+        halo.QueueRedraw();
+    }
 
-    private void Facet(Vector2[] points, Color top, Color bottom) =>
-        plate.DrawPolygon(points, [top, top, top, bottom, bottom, bottom, bottom, top]);
+    private void Glow()
+    {
+        for (int i = 10; i > 0; i--)
+            halo.DrawArc(Center, 30 + i * .45f, 0, Mathf.Tau, 64, new Color(accent, pulse * .055f), i * 1.25f, true);
+        halo.DrawArc(Center, 31, 0, Mathf.Tau, 64, new Color(accent, pulse), 1.6f, true);
+    }
+
+    private void Text(string s, float x, float mid, int size, float width, Color ink,
+        HorizontalAlignment alignment = HorizontalAlignment.Left, int outline = 2)
+    {
+        if (s.Length == 0) return;
+        while (size > 13 && font.GetStringSize(s, fontSize: size).X > width) size--;
+        if (font.GetStringSize(s, fontSize: size).X > width)
+        {
+            var chars = System.Globalization.StringInfo.ParseCombiningCharacters(s);
+            for (int j = Math.Min(chars.Length - 1, 22); j >= 0; j--)
+            {
+                var shortName = s[..chars[j]] + "…";
+                if (font.GetStringSize(shortName, fontSize: size).X <= width) { s = shortName; break; }
+            }
+        }
+        var at = new Vector2(x, Mathf.Round(mid + (font.GetAscent(size) - font.GetDescent(size)) * .5f));
+        plate.DrawStringOutline(font, at, s, alignment, width, size, outline, new Color("070e18d9"));
+        plate.DrawString(font, at, s, alignment, width, size, ink);
+    }
 
     private void Paint()
     {
-        var rim = leader ? Gold : Blue;
-        var shine = leader ? Pale : Ice;
-        if (lift > 0)
+        var ink = new Color("0b1621");
+        if (lift > 0) plate.DrawRect(new(1, 5, Size.X, Size.Y), new Color(Colors.Black, lift * .35f));
+        plate.DrawPolygon([new(0, 0), new(83, 0), new(358, 0), new(358, 78), new(83, 78), new(0, 78)],
+            [new Color(ink,.22f+.77f*lift),new Color(ink,.94f),new Color(ink,.95f),
+             new Color(ink,.95f),new Color(ink,.94f),new Color(ink,.22f+.77f*lift)]);
+        plate.DrawLine(new(249, 12), new(249, 61), new Color("ffffff29"), 1);
+        plate.DrawRect(new(78, 71, 268, 5), new Color("b3cbd02b"));
+        if (shown > 0) plate.DrawRect(new(78, 71, 268 * shown, 5), accent);
+        bool split = !string.IsNullOrEmpty(score.Percent);
+        if (split)
         {
-            for (int i = 4; i > 0; --i)
-                plate.DrawColoredPolygon(Cut(-2-i*2, 6+i, 348+i*4, 94+i*2, 20), Alpha(Colors.Black, lift*.15f));
-            plate.DrawColoredPolygon(Cut(-5, -2, 354, 101, 18), Alpha(rim, lift*.85f));
-            plate.DrawColoredPolygon(Cut(-3, 0, 350, 97, 17), Alpha(Ink, lift*.97f));
+            Text(score.Percent.TrimEnd('%'), 253, 23, 31, 74, accent, HorizontalAlignment.Right);
+            Text("%", 327, 27, 18, 21, accent, HorizontalAlignment.Right);
         }
-        // A short translucent name shadow fades out before the combat badges.
-        plate.DrawPolygon([new(74,7),new(303,7),new(327,34),new(74,34)],
-            [Alpha(Ink,.58f),Alpha(Ink,0),Alpha(Ink,0),Alpha(Ink,.76f)]);
-        plate.DrawColoredPolygon(Cut(74,30,263,65,9), Alpha(Ink,.84f));
-        float ratio = Mathf.Clamp((float)health / Math.Max(1, maximum), 0, 1);
-        Track(32, ratio, shownHealth, armor > 0 ? new Color("7fddff") : new Color("b56d6b"),
-            new Color("ff6467"), new Color("bb1735"));
-        Track(64, shownShare, shownShare, rim, leader ? new Color("ffcb62") : new Color("5ed9e6"),
-            leader ? new Color("b76616") : new Color("137096"));
-        DrawIcons();
-        if (armor > 0)
+        Text(score.Amount ?? "0", 254, split ? 53 : 37, split ? 19 : 25, 92, Colors.White, HorizontalAlignment.Right);
+        float edge = 238;
+        if (data.Location != null)
         {
-            plate.DrawColoredPolygon(Cut(278,34,46,24,6), new Color("9ceafd"));
-            Facet(Cut(280,36,42,20,5), new Color("287ca8"), new Color("113552"));
+            edge -= 23;
+            plate.DrawTextureRect(data.Location, new(edge, 9, 21, 21), false);
         }
-        // Faceted portrait surround. The original character artwork sits above it.
-        Facet(Cut(5,21,74,74,20), Ink, new Color("060d14"));
-        Facet(Cut(7,23,70,70,19), shine, leader ? Bronze : Blue.Darkened(.4f));
-        Facet(Cut(10,26,64,64,17), leader ? new Color("563418") : new Color("274752"), Ink);
-        plate.DrawPolyline([new(12,44),new(29,27),new(55,27),new(72,44)], Alpha(shine,.58f),1.3f,true);
-        plate.DrawPolyline([new(13,73),new(30,90),new(54,90),new(71,73)], rim,2,true);
-        Gem(plate, new(42,91), 6, shine, rim);
-        if (leader) Crown();
+        if (data.Hand >= 0)
+        {
+            edge = Counter(edge, data.Hand, 0);
+            if (data.Stars >= 0) edge = Counter(edge, data.Stars, 1);
+            edge = Counter(edge, data.Energy, 2);
+        }
+        Nameplate(Math.Max(25, edge - 80));
+        Health();
     }
 
-    private void Track(float y, float ratio, float trail, Color edge, Color top, Color bottom)
+    private void Nameplate(float room)
     {
-        Facet(Cut(79,y,256,29,7), edge, edge.Darkened(.48f));
-        Facet(Cut(81,y+2,252,25,6), new Color("101c29"), new Color("213641"));
-        float width = 218 * ratio;
-        if (trail > ratio)
-            plate.DrawRect(new Rect2(114,y+3,218 * trail,23),new Color("ffdfce"));
-        if (width > .75f)
+        string text = data.Name;
+        int size = 19;
+        float width = font.GetStringSize(text, fontSize: size).X;
+        while (width > room && size > 14)
+            width = font.GetStringSize(text, fontSize: --size).X;
+        // Leave the suffix visible so similarly named clients can be distinguished.
+        if (width * .68f > room)
         {
-            Facet(Cut(114,y+3,width,23,Math.Min(4,width*.42f)),top,bottom);
-            if (width > 10)
+            var chars = System.Globalization.StringInfo.ParseCombiningCharacters(text);
+            string tail = chars.Length > 2 ? text[chars[^2]..] : "";
+            for (int j = Math.Min(24, chars.Length - 1); j >= 0; j--)
             {
-                plate.DrawLine(new(116,y+5), new(110+width,y+5), Alpha(Colors.White,.43f),1.2f,true);
-                plate.DrawLine(new(116,y+24), new(110+width,y+24), Alpha(Ink,.23f),1.7f,true);
+                text = data.Name[..chars[j]] + "…" + tail;
+                width = font.GetStringSize(text, fontSize: size).X;
+                if (width * .68f <= room) break;
             }
         }
-        for (int i = 1; i < 4; i++)
+        float stretch = Math.Min(1, room / Math.Max(1, width));
+        plate.DrawSetTransform(new Vector2(78, 0), 0, new Vector2(stretch, 1));
+        Text(text, 0, 20, size, width + 1, new Color("effaff"));
+        plate.DrawSetTransform(Vector2.Zero);
+    }
+
+    private float Counter(float right, int value, int type)
+    {
+        var s = value.ToString();
+        // A change from 1 to 0 should not cause the player name to reflow.
+        float width = s.Length == 1 ? 11 : Math.Min(30, s.Length * 11);
+        Text(s, right - width, 20, 15, width, new Color("d6e5e7"), HorizontalAlignment.Center);
+        float x = right - width - 15;
+        if (type == 0)
         {
-            float x = 114 + 218 * i / 4f;
-            plate.DrawLine(new(x,y+3), new(x,y+7), Alpha(Ink,.6f),1.5f);
-            plate.DrawLine(new(x,y+22), new(x,y+26), Alpha(Ink,.6f),1.5f);
+            plate.DrawRect(new(x, 14, 8, 11), new Color("8ea5b3"));
+            plate.DrawRect(new(x + 4, 16, 9, 12), new Color("d8edee"));
+            plate.DrawRect(new(x + 6, 18, 5, 8), new Color("233841"));
         }
-        plate.DrawColoredPolygon([new(82,y+8),new(87,y+3),new(121,y+3),new(112,y+26),new(87,y+26),new(82,y+21)],Ink);
-        plate.DrawLine(new(121,y+3), new(112,y+26), edge,1.6f,true);
+        else if (type == 1)
+        {
+            Vector2[] points = new Vector2[10];
+            for (int j = 0; j < 10; j++) points[j] = new Vector2(x + 7, 20) + Vector2.FromAngle(j * Mathf.Pi / 5 - Mathf.Pi / 2) * (j % 2 == 0 ? 8 : 4);
+            plate.DrawColoredPolygon(points, new Color("ffdf72"));
+        }
+        else plate.DrawColoredPolygon([new(x+8,12),new(x+1,21),new(x+6,21),new(x+4,29),
+            new(x+14,18),new(x+9,18),new(x+13,12)], new Color("f4bb70"));
+        return x - 4;
+    }
+
+    private void Health()
+    {
+        bool guard = data.Block > 0;
+        float left = guard ? 101 : 78;
+        float width = 237 - left;
+        float unit = width / Math.Max(1, data.Max);
+        float hp = Mathf.Clamp(unit * data.Hp, 0, width);
+        float safe = Mathf.Clamp(hp - unit * data.Poison, 0, hp);
+        float doom = Mathf.Clamp(unit * data.Doom, 0, safe);
+        plate.DrawRect(new(78, 38, 159, 23), new Color(guard ? "243e54" : "532934"));
+        if (hp > 0) plate.DrawPolygon([new(left, 38), new(left + hp, 38), new(left + hp, 61), new(left, 61)],
+            guard ? [new Color("27659a"), new("53b4da"), new("53b4da"), new("27659a")]
+                  : [new Color("b83747"), new("ec505d"), new("ec505d"), new("b83747")]);
+        if (doom > 0) plate.DrawRect(new(left, 38, doom, 23), new Color("9845bd"));
+        if (hp > safe) plate.DrawRect(new(left + safe, 38, hp - safe, 23), new Color("87c947"));
+        if (guard)
+        {
+            plate.DrawColoredPolygon([new(74, 37), new(103, 37), new(101, 56), new(89, 65), new(76, 56)], new Color("93dfff"));
+            plate.DrawColoredPolygon([new(76, 39), new(101, 39), new(99, 55), new(89, 62), new(78, 55)], new Color("245689"));
+            Text(data.Block.ToString(), 74, 49, 16, 29, Colors.White, HorizontalAlignment.Center);
+        }
+        Text($"{data.Hp} / {data.Max}", guard ? 104 : 78, 49, 18, guard ? 120 : 159, Colors.White, HorizontalAlignment.Center, 4);
     }
 
     internal static void Bars(Control c, Vector2 p, Color color)
     {
         for (int i = 0; i < 3; i++)
-        {
-            float x = p.X + i*6, y = p.Y - i*4;
-            c.DrawColoredPolygon([new(x,y),new(x+4,y-1),new(x+4,p.Y+7),new(x,p.Y+7)],color);
-        }
-    }
-
-    private void DrawIcons()
-    {
-        var rose = new Color("ff727c");
-        plate.DrawCircle(new(96,44),5.1f,rose,true,-1,true);
-        plate.DrawCircle(new(104,44),5.1f,rose,true,-1,true);
-        plate.DrawColoredPolygon([new(91,46),new(109,46),new(100,55)],rose);
-        Bars(plate, new(92,79), leader ? Pale : Ice);
-    }
-
-    private void Crown()
-    {
-        // A three-point crown with a warm inner face and polished edges.
-        Vector2[] shape = [new(19,11),new(33,19),new(42,4),new(51,19),new(65,11),new(59,30),new(25,30)];
-        plate.DrawPolyline([..shape,shape[0]], Ink,5,true);
-        plate.DrawColoredPolygon(shape, Gold);
-        plate.DrawColoredPolygon([new(19,11),new(33,19),new(42,27),new(25,27)],new Color("cf7619"));
-        plate.DrawColoredPolygon([new(65,11),new(51,19),new(42,27),new(59,27)],new Color("c56514"));
-        plate.DrawColoredPolygon([new(33,19),new(42,4),new(42,27)],Pale);
-        plate.DrawPolyline(shape[..5],Pale,1.8f,true);
-        Facet(Cut(23,26,38,6,2),Pale,new Color("d88721"));
-        Gem(plate,new(42,24),5.5f,new Color("ffeed1"),new Color("ee472e"));
-        foreach (var p in new[] {shape[0],shape[2],shape[4]}) plate.DrawCircle(p,2.3f,Pale,true,-1,true);
-    }
-
-    private static void Gem(Control c, Vector2 p, float r, Color outer, Color core)
-    {
-        c.DrawColoredPolygon([p+Vector2.Up*r,p+Vector2.Right*r,p+Vector2.Down*r,p+Vector2.Left*r],outer);
-        r *= .62f;
-        c.DrawColoredPolygon([p+Vector2.Up*r,p+Vector2.Right*r,p+Vector2.Down*r,p+Vector2.Left*r],core);
-    }
-
-    private void Star(Vector2 p, float r, float alpha)
-    {
-        if (r < .9f || alpha < .025f) return;
-        for (int i = 3; i > 0; --i) lights.DrawCircle(p, i*r*.84f, Alpha(Gold,alpha*.09f));
-        var color = Alpha(Pale, alpha);
-        lights.DrawColoredPolygon([p+new Vector2(0,-1.3f*r),p+new Vector2(.24f*r,-.22f*r),
-            p+new Vector2(r,0),p+new Vector2(.24f*r,.22f*r),p+new Vector2(0,1.3f*r),
-            p+new Vector2(-.24f*r,.22f*r),p+new Vector2(-r,0),p+new Vector2(-.24f*r,-.22f*r)],color);
-        lights.DrawCircle(p,r*.22f,Alpha(Colors.White,alpha),true,-1,true);
-    }
-
-    private void Light()
-    {
-        if (leader)
-        {
-            float pulse = .5f + .5f * Mathf.Sin(clock*3.1f);
-            for (int i=1; i<=5; i++)
-                lights.DrawArc(Center,35+i,0,Mathf.Tau,48,Alpha(Gold,(6-i)*(.02f+.016f*pulse)),2.5f,true);
-            Star(new(42,5),4+3*pulse,.9f);
-            for (int i=0;i<8;i++)
-            {
-                float t = (clock*.53f + i*.38197f) % 1;
-                float side = i%2==0 ? -1 : 1;
-                float x = 42+side*(39+4*Mathf.Sin(i+clock*2)-t*8);
-                Star(new(x,88-86*t),2+i%3,Mathf.Sin(t*Mathf.Pi)*.92f);
-            }
-            float f = clock/2.35f % 1;
-            float x0 = 87+240*f;
-            float strength = Mathf.Sin(f*Mathf.Pi);
-            for (int i=1;i<8 && x0 > 87;i++)
-                lights.DrawLine(new(Math.Max(87,x0-i*5),92),new(x0,92),Alpha(Pale,.12f*strength),1.9f,true);
-            Star(new(x0,92),5,strength);
-            if (shownShare > .08f && f < .68f)
-            {
-                float x = 120 + (218*shownShare - 10) * f/.68f;
-                float a = .24f * Mathf.Sin(f/.68f*Mathf.Pi);
-                lights.DrawPolygon([new(x,68),new(x+5,68),new(x-2,89),new(x-7,89)],
-                    [Alpha(Pale,0),Alpha(Pale,a),Alpha(Pale,a),Alpha(Pale,0)]);
-            }
-        }
-        if (elapsed is >= .55f and < 1.02f)
-        {
-            float t = (elapsed-.55f)/.49f;
-            float radius = 33+20*t;
-            lights.DrawArc(Center,radius,0,Mathf.Tau,64,Alpha(Pale,.7f*(1-t)),2.6f*(1-t),true);
-            for (int i=0;i<10;i++)
-            {
-                var axis = Vector2.FromAngle(Mathf.Tau*i/10);
-                Star(Center+axis*(radius+8*t),5*(1-t),1-t);
-            }
-        }
+            c.DrawRect(new(p.X + 6 * i, p.Y - i * 4, 4, 7 + i * 4), color);
     }
 }
