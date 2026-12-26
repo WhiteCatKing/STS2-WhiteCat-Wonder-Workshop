@@ -2,7 +2,11 @@
 
 《杀戮尖塔 2》的本地界面 Mod。各模块独立开发。星空开关支持 Steam 房间和 Windows 本机双开。
 
-**v0.18.4**　单人和联机统一从原宽调到 6 倍。笔迹加粗时，星空拖尾仍沿笔尖中心移动，光带保持原宽。
+**v0.19.0**　请先启用 [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295) 和 [律析 RitsuMetrics](https://steamcommunity.com/sharedfiles/filedetails/?id=3764641362)。两个前置均需单独安装。
+
+[实时排名](src/Modules/PartyRanking/README.md) 将律析的贡献条、数值和百分比放到左上角血条旁。点击顶部指标名可直接切换，点击最下方的「排名设置」可在律析中选指标、开关实时排名或隐藏百分比。律析默认快捷键为 F10。关闭实时排名后，联机恢复原版玩家栏，单人移除附加栏。
+
+单人和联机统一从原宽调到 6 倍。笔迹加粗时，星空拖尾仍沿笔尖中心移动，光带保持原宽。
 
 联机粗笔会实际涂满加粗区域。只要画的人安装本版，未安装的队友也能看到粗线。两人都开启时，双方的笔迹共用一片流动星空。谁关掉，谁的笔迹就恢复角色或皮肤原有的样式。未装本 Mod 的队友保留原笔迹。
 
@@ -28,7 +32,7 @@
 
 检测到其他 Mod 接管同一布局或重复提供跳字音效时，仅停用相应模块，并在游戏日志中记录原因。自动停用持续到重启。其他作者独立绘制的界面和通过独立音频系统播放的效果可能无法自动识别。
 
-如需手动让出功能，在游戏的 `mods/OppressiveCombatUI/disabled-modules.txt` 中每行填写一个模块标识，保存后重启。填 `EncounterIntro` 停用进场白字和对应冲击声，填 `BossHealthBar` 让出整套怪物顶部血条，填 `MonsterHitSound` 停用附加受击声，填 `RelicGrid` 恢复原版遗物栏，填 `MapUI` 恢复原版地图光标，填 `MapRotation` 停用地图翻转和视距调节，填 `StarBrush` 恢复角色或皮肤原有的笔迹显示，填 `BrushSize` 停用笔刷粗细调节。删除相应行后重启恢复。不创建此文件时默认启用全部模块。
+如需手动让出功能，在游戏的 `mods/OppressiveCombatUI/disabled-modules.txt` 中每行填写一个模块标识，保存后重启。填 `PartyRanking` 保留原版玩家栏和律析原浮窗，填 `EncounterIntro` 停用进场白字和对应冲击声，填 `BossHealthBar` 让出整套怪物顶部血条，填 `MonsterHitSound` 停用附加受击声，填 `RelicGrid` 恢复原版遗物栏，填 `MapUI` 恢复原版地图光标，填 `MapRotation` 停用地图翻转和视距调节，填 `StarBrush` 恢复角色或皮肤原有的笔迹显示，填 `BrushSize` 停用笔刷粗细调节。删除相应行后重启恢复。不创建此文件时默认启用全部模块。
 
 ## 常用入口
 

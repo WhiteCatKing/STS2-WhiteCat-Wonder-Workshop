@@ -17,6 +17,7 @@ internal static class ModuleCatalog
             ("MapRotation", () => new Modules.MapRotation.Module()),
             ("StarBrush", () => new Modules.StarBrush.Module(brush)),
             ("BrushSize", () => new Modules.BrushSize.Module(brush)),
+            ("PartyRanking", () => new Modules.PartyRanking.Module()),
             ("EncounterIntro", () => new Modules.EncounterIntro.Module()),
         ];
     }

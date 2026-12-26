@@ -6,8 +6,12 @@
     <GameDir Condition="'$(GameDir)' == ''">$(STS2_GAME_DIR)</GameDir>
     <GameDir Condition="'$(GameDir)' == ''">D:\steam\steamapps\common\Slay the Spire 2</GameDir>
     <GameData>$(GameDir)\data_sts2_windows_x86_64</GameData>
+    <RitsuSettingsDll Condition="'$(RitsuSettingsDll)' == ''">$(GameDir)\..\..\workshop\content\2868840\3747602295\shared\STS2-RitsuLib.Settings.dll</RitsuSettingsDll>
+    <RitsuMetricsDll Condition="'$(RitsuMetricsDll)' == ''">$(GameDir)\..\..\workshop\content\2868840\3764641362\STS2-RitsuMetrics.dll</RitsuMetricsDll>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="STS2-RitsuLib.Settings" HintPath="$(RitsuSettingsDll)" Private="false" />
+    <Reference Include="STS2-RitsuMetrics" HintPath="$(RitsuMetricsDll)" Private="false" />
     <Reference Include="Steamworks.NET" HintPath="$(GameData)\Steamworks.NET.dll" Private="false" />
     <Reference Include="sts2" HintPath="$(GameData)\sts2.dll" Private="false" />
     <Reference Include="GodotSharp" HintPath="$(GameData)\GodotSharp.dll" Private="false" />
@@ -17,6 +21,8 @@
     </EmbeddedResource>
   </ItemGroup>
   <Target Name="CheckGame" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(RitsuSettingsDll)')" Text="Install RitsuLib or set RitsuSettingsDll to its Settings DLL path." />
+    <Error Condition="!Exists('$(RitsuMetricsDll)')" Text="Install RitsuMetrics or set RitsuMetricsDll to its DLL path." />
     <Error Condition="!Exists('$(GameData)\sts2.dll')" Text="Set STS2_GAME_DIR to your Slay the Spire 2 installation directory." />
   </Target>
 </Project>
