@@ -19,6 +19,7 @@ internal static class ModuleCatalog
             ("StarBrush", () => new Modules.StarBrush.Module(brush)),
             ("BrushSize", () => new Modules.BrushSize.Module(brush)),
             ("PartyRanking", () => new Modules.PartyRanking.Module(layers)),
+            ("ChatBubbles", () => new Modules.ChatBubbles.Module()),
             ("EncounterIntro", () => new Modules.EncounterIntro.Module()),
         ];
     }

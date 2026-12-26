@@ -2,7 +2,9 @@
 
 《杀戮尖塔 2》的本地界面 Mod。各模块独立开发。星空开关支持 Steam 房间和 Windows 本机双开。
 
-**v0.22.0**　请先启用 [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295) 和 [律析 RitsuMetrics](https://steamcommunity.com/sharedfiles/filedetails/?id=3764641362)。两个前置均需单独安装。清单只声明两个前置的标识，版本由它们各自的兼容要求决定。
+**v0.23.0**　请先启用 [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295) 和 [律析 RitsuMetrics](https://steamcommunity.com/sharedfiles/filedetails/?id=3764641362)。两个前置均需单独安装。清单只声明两个前置的标识，版本由它们各自的兼容要求决定。
+
+[联机气泡](src/Modules/ChatBubbles/README.md) 提供收发与显示接口。收到文字才出现白底黑字气泡，左键拖动只改变自己的画面。位置随本局保留，排名改变时尾巴跟随玩家栏。此版暂未开放输入入口和快捷键。
 
 [实时排名](src/Modules/PartyRanking/README.md) 采用转播席布局。左侧沿用游戏头像，血条内显示生命，格挡时变蓝，右侧对齐占比与数值。榜首常驻放大，头像边缘呼吸发光。标题旁的「状态栏显示」可展开或收起所有玩家的状态抽屉。给队友选目标时，本机固定排名和点击位置，选完后再换位。点击顶部指标名可直接切换，点击最下方的「排名设置」可在律析中选指标、开关实时排名或隐藏百分比。律析默认快捷键为 F10。关闭实时排名后，联机恢复原版玩家栏，单人移除附加栏。
 
@@ -36,7 +38,7 @@ Boss 和精英房显示顶部血条时，左上角排名默认虚化，怪物血
 
 检测到其他 Mod 接管同一布局或重复提供跳字音效时，仅停用相应模块，并在游戏日志中记录原因。自动停用持续到重启。其他作者独立绘制的界面和通过独立音频系统播放的效果可能无法自动识别。
 
-如需手动让出功能，在游戏的 `mods/OppressiveCombatUI/disabled-modules.txt` 中每行填写一个模块标识，保存后重启。填 `PartyRanking` 保留原版玩家栏和律析原浮窗，填 `EncounterIntro` 停用进场白字和对应冲击声，填 `BossHealthBar` 让出整套怪物顶部血条，填 `MonsterHitSound` 停用附加受击声，填 `RelicGrid` 恢复原版遗物栏，填 `MapUI` 恢复原版地图光标，填 `MapRotation` 停用地图翻转和视距调节，填 `StarBrush` 恢复角色或皮肤原有的笔迹显示，填 `BrushSize` 停用笔刷粗细调节。删除相应行后重启恢复。不创建此文件时默认启用全部模块。
+如需手动让出功能，在游戏的 `mods/OppressiveCombatUI/disabled-modules.txt` 中每行填写一个模块标识，保存后重启。填 `ChatBubbles` 停用联机气泡，填 `PartyRanking` 保留原版玩家栏和律析原浮窗，填 `EncounterIntro` 停用进场白字和对应冲击声，填 `BossHealthBar` 让出整套怪物顶部血条，填 `MonsterHitSound` 停用附加受击声，填 `RelicGrid` 恢复原版遗物栏，填 `MapUI` 恢复原版地图光标，填 `MapRotation` 停用地图翻转和视距调节，填 `StarBrush` 恢复角色或皮肤原有的笔迹显示，填 `BrushSize` 停用笔刷粗细调节。删除相应行后重启恢复。不创建此文件时默认启用全部模块。
 
 ## 常用入口
 

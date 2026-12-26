@@ -1,0 +1,94 @@
+using Godot;
+using OppressiveCombatUI.Modules.ChatBubbles;
+
+void Require(bool ok, string reason)
+{
+    if (!ok) throw new Exception(reason);
+}
+
+var screen = new Vector2(1280, 720);
+var layout = new Typeset(s => s.Length * 23, 32);
+var board = new Board(layout, screen, (_, _) => { });
+var center = screen / 2;
+Require(layout.Options("甲\n乙", screen).First().Lines.Length == 2, "manual breaks");
+Require(layout.Options(new string('中', 33), screen).First().Lines.Length > 1, "wide");
+Require(layout.Options(string.Join("\n", Enumerable.Repeat("字", 15)), screen).First().Lines.Length < 15, "tall");
+Require(board.Offer(1, "第一句", center), "offer");
+var first = board.Active.Single();
+first.Origin = new(262, 133);
+board.Step(.12f);
+Require(first.Scale is > 0 and < 1 && first.Center.X < center.X, "grow from anchor");
+board.Step(.2f);
+first.Origin = new(314, 290);
+board.Step(9.99f);
+Require(first.Center == center && first.Scale == 1, "fixed center and ten seconds");
+board.Step(.05f);
+Require(first.Returning, "expiry");
+board.Step(.25f);
+Require(board.Active.Count == 0, "dismiss");
+Require(board.Offer(1, "拖动", new(250, 270)), "drag source");
+Require(board.Offer(2, "队友", new(700, 270)), "drag target");
+board.Step(1);
+board.Held = board.Active[0];
+board.Drag(new(970, 270));
+board.Step(.05f);
+Require(board.Active[1].Target.X > 970, "fast drag cannot tunnel");
+board.Drag(new(2000, 270));
+board.Step(.05f);
+Require(board.Held.Center.X == screen.X - board.Held.Art.Radius.X, "held at wall");
+var wall = board.Held.Center;
+Require(board.Offer(3, "生长碰撞", wall), "grow near held");
+board.Step(.5f);
+Require(board.Held.Center == wall, "rigid priority");
+board.Held = null;
+Require(board.Offer(2, "下一句", center), "replacement");
+board.Step(.08f);
+Require(board.Active[1].Returning && board.Active[1].Scale < 1, "retract first");
+board.Step(.2f);
+board.Step(.35f);
+Require(board.Active[1].Art.Lines.Single() == "下一句" && board.Active.Count == 3, "replace");
+board = new Board(layout, screen, (_, _) => { });
+for (ulong i = 1; i <= 4; i++)
+    Require(board.Offer(i, "同一个位置", center), "make room");
+Require(!board.Offer(1, new string('字', 3000), center, () => throw new Exception("published oversized")), "reject");
+Require(!board.Offer(1, "未发送", center, () => false) && !board.Active[0].Returning, "failed transport");
+int frames = 0;
+void Check()
+{
+    foreach (var a in board.Active)
+    {
+        var ar = a.Art.Radius * a.Scale;
+        Require(a.Center.X >= ar.X - .001f && a.Center.Y >= ar.Y - .001f &&
+                a.Center.X + ar.X <= screen.X + .001f && a.Center.Y + ar.Y <= screen.Y + .001f, "bounds");
+        foreach (var b in board.Active.Where(b => b.Author < a.Author && b.Scale > 0 && a.Scale > 0))
+        {
+            var br = b.Art.Radius * b.Scale;
+            bool apart = false;
+            for (int k = 0; k < 128; k++)
+            {
+                var n = Vector2.FromAngle(Mathf.Pi * k / 128);
+                if (Math.Abs((a.Center - b.Center).Dot(n)) >= (ar * n).Length() + (br * n).Length())
+                { apart = true; break; }
+            }
+            Require(apart, "overlap");
+        }
+    }
+    frames++;
+}
+
+var random = new Random(42);
+for (int i = 0; i < 2000; i++)
+{
+    foreach (var b in board.Active) b.Origin = new(355, 95 * b.Author);
+    if (i % 31 == 0 && i > 0)
+        board.Offer((ulong)random.Next(1, 5), new string('字', random.Next(1, 45)), center);
+    if (i > 28 && i % 17 == 0)
+    {
+        board.Held = board.Active[0];
+        board.Drag(new(random.Next(-200, 1480), random.Next(-200, 920)));
+    }
+    board.Step(.016f);
+    Check();
+    board.Held = null;
+}
+Console.WriteLine($"ChatBubbles OK, {frames} collision frames.");

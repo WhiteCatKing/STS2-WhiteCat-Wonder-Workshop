@@ -1,0 +1,90 @@
+using Godot;
+using System.Globalization;
+
+namespace OppressiveCombatUI.Modules.ChatBubbles;
+
+internal sealed record Lettering(string[] Lines, Vector2 Radius);
+
+internal sealed class Typeset(Func<string, float> measure, float lineHeight)
+{
+    // No formatting markup. Use grapheme boundaries so combining marks and
+    // joined emoji never end up split between two lines.
+    internal IEnumerable<Lettering> Options(string text, Vector2 screen)
+    {
+        string[] manual = text.ReplaceLineEndings("\n").Replace('\t', ' ').Split('\n');
+        float width = manual.Max(measure);
+        float height = manual.Length * lineHeight;
+        bool tall = height > width * 5;
+        bool wide = width > height * 5;
+        if (!wide && !tall && Shape(manual, screen) is { } preferred) yield return preferred;
+
+        bool merge = tall || height * 1.36f + 20 > screen.Y;
+        var paragraphs = merge ? new[] { string.Join(" ", manual.Where(s => s.Length > 0)) } : manual;
+        float total = paragraphs.Sum(measure);
+        if (total <= 0 || total * lineHeight > screen.X * screen.Y) yield break;
+        var words = paragraphs.Select(p => (Text: p, Breaks: StringInfo.ParseCombiningCharacters(p))).ToArray();
+        // Measure short candidate spans, never shape the entire remaining
+        // paragraph for every line of every candidate.
+        var widths = new Dictionary<string, float>();
+        float Width(string s)
+        {
+            if (!widths.TryGetValue(s, out var value)) widths[s] = value = measure(s);
+            return value;
+        }
+        // Start near 4:3, then consider wider and taller shapes for crowded screens.
+        int ideal = Math.Max(1, (int)MathF.Round(MathF.Sqrt(total / (lineHeight * 4 / 3))));
+        int maxLines = (int)(screen.Y / lineHeight);
+        var variants = new Dictionary<int, (Lettering Art, float Error)>();
+        foreach (int rows in Enumerable.Range(1, maxLines).OrderBy(i => Math.Abs(i - ideal)))
+        {
+            float limit = Math.Min(screen.X, total / rows + .5f);
+            var lines = new List<string>();
+            foreach (var (p, breaks) in words)
+            {
+                if (p.Length == 0) lines.Add("");
+                for (int start = 0; start < breaks.Length && lines.Count <= maxLines;)
+                {
+                    int lo = start + 1, hi = Math.Min(start + 8, breaks.Length);
+                    int At(int i) => i >= breaks.Length ? p.Length : breaks[i];
+                    while (hi < breaks.Length && Width(p[At(start)..At(hi)]) <= limit)
+                    {
+                        lo = hi;
+                        hi = Math.Min(start + 2 * (hi - start), breaks.Length);
+                    }
+                    while (lo < hi)
+                    {
+                        int mid = (lo + hi + 1) / 2;
+                        if (Width(p[At(start)..At(mid)]) <= limit) lo = mid;
+                        else hi = mid - 1;
+                    }
+                    // Prefer a nearby word boundary for Latin text.
+                    if (lo < breaks.Length && char.IsAsciiLetterOrDigit(p[At(lo)]))
+                        for (int k = lo; k > start + (lo - start) * .72f; k--)
+                            if (char.IsWhiteSpace(p[At(k) - 1])) { lo = k; break; }
+                    lines.Add(p[At(start)..At(lo)].TrimEnd());
+                    start = lo;
+                }
+                if (lines.Count > maxLines) break;
+            }
+            if (lines.Count > maxLines || Shape(lines.ToArray(), screen) is not { } art) continue;
+            float error = Math.Abs(MathF.Log(lines.Max(measure) / (lineHeight * lines.Count) * .75f));
+            if (!variants.TryGetValue(lines.Count, out var old) || error < old.Error) variants[lines.Count] = (art, error);
+        }
+        foreach (var variant in variants.Values.OrderBy(v => v.Error)) yield return variant.Art;
+    }
+
+    private Lettering? Shape(string[] lines, Vector2 screen)
+    {
+        // Fit the corners of each line inside the ellipse, not just the middle line.
+        float h = lines.Length * lineHeight;
+        float ry = h * .68f + 10;
+        if (ry * 2 > screen.Y) return null;
+        float rx = 36;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            float y = Math.Abs((i + .5f) * lineHeight - h * .5f) + lineHeight * .46f;
+            rx = Math.Max(rx, (measure(lines[i]) * .5f + 12) / MathF.Sqrt(1 - y * y / (ry * ry)));
+        }
+        return rx * 2 <= screen.X ? new(lines, new(rx, ry)) : null;
+    }
+}

@@ -4,6 +4,7 @@
 
 | 模块 | UI 范围 | 入口与说明 | 状态 |
 | --- | --- | --- | --- |
+| ChatBubbles | 联机文字收发、椭圆气泡、拖拽避让与本局位置记忆，待接入打字入口 | [说明](ChatBubbles/README.md) · [入口](ChatBubbles/Module.cs) | v0.23.0 |
 | PartyRanking | 加粗双条和条内数字、升名抬起落位、榜首流光金冠，沿用律析指标与设置 | [说明](PartyRanking/README.md) · [入口](PartyRanking/Module.cs) | v0.20.0 |
 | EncounterIntro | Boss、精英与盛碗虫（石）的多语言白字替换开场提示，保留底影与冲击声 | [说明](EncounterIntro/README.md) · [入口](EncounterIntro/Module.cs) | v0.18.1 |
 | BossHealthBar | Boss 和精英分段血条、按血量分色、死亡淡出、原位复活与流动金框 | [说明](BossHealthBar/README.md) · [入口](BossHealthBar/Module.cs) | v0.17.8 |
