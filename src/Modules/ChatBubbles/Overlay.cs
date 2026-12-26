@@ -8,10 +8,11 @@ namespace OppressiveCombatUI.Modules.ChatBubbles;
 
 internal sealed class Overlay : IDisposable
 {
-    private const int Size = 26;
+    internal const int Size = 26;
     private readonly Vector2[] fill = new Vector2[128], outline = new Vector2[129];
     private static readonly Vector2[] Unit = Enumerable.Range(0, 128).Select(i => Vector2.FromAngle(Mathf.Tau * i / 128)).ToArray();
     private readonly Font font;
+    internal Font Face => font;
     private readonly float line;
     private readonly CanvasLayer layer = new() { Name = "OCU_ChatBubbles", Layer = 128 };
     private readonly Node2D canvas = new() { Name = "Lettering" };
@@ -45,7 +46,10 @@ internal sealed class Overlay : IDisposable
             "tha" => "tha/CSChatThaiUI.ttf",
             _ => "zhs/NotoSansMonoCJKsc-Regular.otf"
         };
-        font = GD.Load<Font>("res://fonts/" + face) ?? ThemeDB.FallbackFont;
+        var chatFont = new FontVariation { BaseFont = GD.Load<Font>("res://fonts/" + face) ?? ThemeDB.FallbackFont };
+        foreach (string fallback in new[] { "zhs/NotoSansMonoCJKsc-Regular.otf", "ara/alyamama_bold.ttf", "tha/CSChatThaiUI.ttf" })
+            if (fallback != face && GD.Load<Font>("res://fonts/" + fallback) is { } extra) chatFont.Fallbacks.Add(extra);
+        font = chatFont;
         line = Math.Max(Size + 4, font.GetHeight(Size));
         typeset = new Typeset(s => font.GetStringSize(s, fontSize: Size).X, line);
         screen = run.GetViewport().GetVisibleRect().Size;

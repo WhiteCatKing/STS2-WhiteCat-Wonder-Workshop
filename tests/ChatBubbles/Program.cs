@@ -6,6 +6,23 @@ void Require(bool ok, string reason)
     if (!ok) throw new Exception(reason);
 }
 
+var pin = await Lexicon.For("pin");
+Require(pin.Find("nihao",true)[0]=="你好", "pinyin");
+Require(pin.Find("woye",true)[0]=="我也", "phrase");
+Require(pin.Find("nihaowoye",true).Contains("你好我也"), "segmentation");
+Require(pin.Find("shi",true).Length>12,"pagination");
+Require((await Lexicon.For("nine")).Find("54388",true).Contains("截图"),"nine");
+Require((await Lexicon.For("wubi")).Find("trnt",false)[0]=="我","wubi");
+Require((await Lexicon.For("stroke")).Find("hszh",false).Contains("五"),"stroke");
+Require(Lexicon.ConvertText("简体",true)=="簡體","traditional");
+Require(Lexicon.SpeechText("我給你加格檔","zhs")=="我给你加格挡","simplified voice");
+Require(Layout.Korean("ㅎㅏㄴㄱㅡㄹ")=="한글","hangul");
+Require(Layout.Roman("nihon",false,true)=="にほん","kana");
+Require(Layout.Physical('q',"ru",false)=="й" && Layout.Physical('y',"qwertz",false)=="z","layouts");
+var ink=await Handwriting.Match([[new(0,60),new(120,60)],[new(60,0),new(60,120)]]);
+Require(ink.Take(6).Contains("十"), "handwriting");
+Require(Dictation.Decode(new short[32000],"zhs",default)=="","silence");
+Console.WriteLine("Chat input checks passed");
 var screen = new Vector2(1280, 720);
 var layout = new Typeset(s => s.Length * 23, 32);
 var board = new Board(layout, screen, (_, _) => { });

@@ -9,3 +9,7 @@
 *.ttf binary
 *.otf binary
 *.psd binary
+
+# Preserve upstream data bytes and line endings for embedded input tables.
+assets/runtime/ChatBubbles/* -text -whitespace
+assets/runtime/ChatBubbles/tiny.bin binary

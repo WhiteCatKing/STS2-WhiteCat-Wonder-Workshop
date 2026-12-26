@@ -1,4 +1,6 @@
 using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Runs;
 using OppressiveCombatUI.Core;
@@ -12,10 +14,15 @@ internal sealed class Module : IUiModule
     private Overlay? overlay;
     private Messages? messages;
     private ulong self;
+    private Composer? composer;
+    private Conversation? chat;
+    private readonly Harmony patches = new("OppressiveCombatUI.ChatBubbles");
 
     public void Attach(Action<string> stop)
     {
         disable = stop;
+        patches.Patch(AccessTools.Method(typeof(SaveManager), nameof(SaveManager.DeleteCurrentMultiplayerRun)),
+            postfix: new HarmonyMethod(typeof(Conversation), nameof(Conversation.DeletedSave)) { priority = Priority.Last });
         RenderingServer.FramePreDraw += Frame;
     }
 
@@ -25,7 +32,8 @@ internal sealed class Module : IUiModule
         try
         {
             var manager = RunManager.Instance;
-            var active = manager.IsInProgress && !manager.IsCleaningUp ? NRun.Instance : null;
+            if (manager.HasRunEnded || manager.IsAbandoned) chat?.End();
+            var active = !manager.HasRunEnded && !manager.IsAbandoned && manager.IsInProgress && !manager.IsCleaningUp ? NRun.Instance : null;
             if (!ReferenceEquals(active, run)) Clear();
             if (active == null || !active.IsInsideTree() || !GodotObject.IsInstanceValid(active.GlobalUi)) return;
             if (overlay == null)
@@ -35,17 +43,20 @@ internal sealed class Module : IUiModule
                 self = manager.NetService.NetId;
                 run = active;
                 overlay = new Overlay(active, state, self, Fail);
+                chat = new Conversation(state, self);
+                composer = new Composer(active, chat, overlay.Face, TrySend, Fail);
                 messages = new Messages(manager.NetService, state.Players.Select(p => p.NetId).ToArray(),
                     state.Rng.StringSeed, Receive);
             }
             ulong now = Time.GetTicksMsec();
             messages!.Poll(now);
             overlay.Tick(now);
+            composer!.Tick(now);
         }
         catch (Exception e) { Fail(e); }
     }
 
-    // Main-thread entry for the upcoming composer. Reject before broadcasting.
+    // Main-thread entry for both input paths. Reject before broadcasting.
     internal bool TrySend(string text)
     {
         if (disable == null || messages == null || overlay == null || string.IsNullOrWhiteSpace(text)) return false;
@@ -56,7 +67,7 @@ internal sealed class Module : IUiModule
                 {
                     attempted = true;
                     return RunManager.Instance.NetService.IsConnected && messages.Send(text);
-                })) return true;
+                })) { chat?.Record(self, text); return true; }
             overlay.Notify(!attempted);
         }
         catch (Exception) { overlay.Notify(false); }
@@ -66,7 +77,7 @@ internal sealed class Module : IUiModule
     private void Receive(ulong author, string text)
     {
         if (disable == null || string.IsNullOrWhiteSpace(text)) return;
-        try { overlay?.Show(author, text); }
+        try { chat?.Record(author, text); overlay?.Show(author, text); }
         catch (Exception e) { Fail(e); }
     }
 
@@ -79,6 +90,10 @@ internal sealed class Module : IUiModule
 
     private void Clear()
     {
+        if (RunManager.Instance.HasRunEnded || RunManager.Instance.IsAbandoned) chat?.End();
+        composer?.Dispose();
+        composer = null;
+        chat = null;
         run = null;
         messages?.Dispose();
         messages = null;
@@ -89,6 +104,7 @@ internal sealed class Module : IUiModule
     public void Dispose()
     {
         disable = null;
+        patches.UnpatchAll(patches.Id);
         RenderingServer.FramePreDraw -= Frame;
         Clear();
     }

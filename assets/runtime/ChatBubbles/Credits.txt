@@ -1,0 +1,32 @@
+Oppressive Combat UI / ChatBubbles — independent data notices
+
+These are standalone data files embedded in the managed assembly. No Android,
+Rime, whisper.cpp, ONNX, or native runtime code is bundled. Original plain text
+dictionaries are included as supplied. CyIME NOTICE.txt is upstream attribution,
+not a list of executable dependencies in this mod.
+
+Cyletix / CyIME (fork of Xime), GPL v3 (GPL.txt and NOTICE.txt)
+https://github.com/Cyletix/CyIME
+app/data/cyime_spoken_phrases.tsv
+app/src/main/assets/glide_pinyin.txt and glide_pinyin_words.txt
+
+iDvel and contributors / rime-ice, GPL v3 (GPL.txt)
+https://github.com/iDvel/rime-ice/tree/main/cn_dicts
+chars = 8105.dict.yaml, base = base.dict.yaml
+kingzcheung, KyleBing and contributors / rime-wubi (Apache.txt)
+https://github.com/kingzcheung/rime-wubi/blob/master/wubi86.dict.yaml (wubi)
+Rime contributors / rime-stroke, LGPL v3 (strokeLicense.txt and GPL.txt)
+https://github.com/rime/rime-stroke/blob/master/stroke.dict.yaml (stroke)
+BYVoid / OpenCC, Apache v2 (Apache.txt)
+https://github.com/BYVoid/OpenCC/blob/master/data/dictionary/STCharacters.txt and TSCharacters.txt
+
+Stroke medians derived from graphics.txt by Make Me a Hanzi contributors
+https://github.com/skishore/makemeahanzi
+Copyright (C) 1999 Arphic Technology Co., Ltd. (Arphic.txt)
+Modified 2026-12-27 for this project. medians.tsv contains the stroke paths
+with inverted Y and without outlines. Redistributed under the same Arphic PL.
+
+OpenAI Whisper tiny multilingual weights, MIT (Whisper-MIT.txt)
+https://github.com/openai/whisper
+https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-tiny.bin
+tiny.bin is the unmodified GGML data file, with no executable code.

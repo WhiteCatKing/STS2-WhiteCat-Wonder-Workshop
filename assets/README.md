@@ -7,6 +7,7 @@
 | `source/<模块名>/` | 分层原稿、音频工程、未压缩母版 | 否 |
 | `reference/<模块名>/` | 仅供参考的草图、截图、对照图 | 否 |
 | `runtime/images/<模块名>/` | 导出图片、图标、纹理 | 是 |
+| `runtime/ChatBubbles/` | 输入词表、笔迹数据、语音模型与各自授权，见 [Credits](runtime/ChatBubbles/Credits.txt) | 是 |
 | `runtime/audio/<模块名>/` | 界面音效、音频 | 是 |
 | `runtime/fonts/<模块名>/` | 可分发字体 | 是 |
 | `runtime/other/<模块名>/` | 其他必要的运行资源 | 是 |
