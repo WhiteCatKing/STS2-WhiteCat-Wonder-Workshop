@@ -38,9 +38,11 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         var top = parent.GetNodeOrNull<Control>("TopBar");
         parent.MoveChild(root, Math.Max(list.GetIndex(), top?.GetIndex() ?? 0) + 1);
         var font = Metrics.Selector(window).GetThemeFont("font");
-        ButtonStyle(picker, font, 18, new Color("ffe4a2"));
-        ButtonStyle(settings, font, 16, new Color("bcd0d3"));
+        ButtonStyle(picker, font, 21, new Color("ffe4a2"));
+        ButtonStyle(settings, font, 18, new Color("bcd0d3"));
         picker.Position = new(0, 0);
+        Decorate(picker, true);
+        Decorate(settings, false);
         picker.ItemSelected += Choose;
         settings.Pressed += Settings;
         root.AddChild(picker);
@@ -49,16 +51,44 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         foreach (var player in players)
         {
             var state = players.Count == 1 ? null : native[player.NetId];
-            var row = new PlayerRow(player, state, root, font);
+            var row = new PlayerRow(player, state, root, font, fail);
             rows.Add(row);
         }
-        settings.Position = new(0, 29 + PlayerRow.Step * players.Count);
-        settings.Size = new(105, 26);
+        settings.Position = new(0, 41 + PlayerRow.Step * players.Count);
+        settings.Size = new(118, 30);
         // Visible is RitsuMetrics' refresh/auto-hide switch. Keep it entirely under its control.
         hidden = true;
         window.VisibilityLayer = 0;
         window.MouseBehaviorRecursive = Control.MouseBehaviorRecursiveEnum.Disabled;
         window.FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Disabled;
+    }
+
+    private static void Decorate(Button button, bool header)
+    {
+        var ink = new Color(header ? "ffd77b" : "bdd8df");
+        button.Draw += () =>
+        {
+            var p = new Vector2(12, button.Size.Y / 2);
+            if (header) RowArt.Bars(button, p - new Vector2(8, 0), ink);
+            else
+            {
+                button.DrawArc(p, 7, 0, Mathf.Tau, 24, ink, 2, true);
+                button.DrawCircle(p, 2.5f, ink, true, -1, true);
+                for (int i = 0; i < 8; i++)
+                {
+                    var axis = Vector2.FromAngle(i * Mathf.Pi / 4);
+                    button.DrawLine(p + axis * 7, p + axis * 10, ink, 3, true);
+                }
+            }
+            float x = button.Size.X + 4;
+            if (x < 307)
+            {
+                var end = new Color(ink, .07f);
+                var line = new Color(ink, .72f);
+                button.DrawPolygon([new(x,p.Y-1),new(323,p.Y-1),new(323,p.Y+1),new(x,p.Y+1)], [line,end,end,line]);
+                button.DrawColoredPolygon([new(x,p.Y-4),new(x+4,p.Y),new(x,p.Y+4),new(x-4,p.Y)],ink);
+            }
+        };
     }
 
     private static void ButtonStyle(Button button, Font font, int size, Color color)
@@ -70,7 +100,7 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         button.FocusMode = Control.FocusModeEnum.Click;
         button.Flat = true;
         foreach (var style in new[] { "normal", "hover", "pressed", "focus", "hover_pressed" })
-            button.AddThemeStyleboxOverride(style, new StyleBoxEmpty());
+            button.AddThemeStyleboxOverride(style, new StyleBoxEmpty { ContentMarginLeft = 29 });
         button.AddThemeFontOverride("font", font);
         button.AddThemeFontSizeOverride("font_size", size);
         button.AddThemeConstantOverride("outline_size", 5);
@@ -123,8 +153,8 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         {
             picker.Select(i);
             picker.Text = options[i].Name + "  ▾";
-            float width = picker.GetThemeFont("font").GetStringSize(picker.Text, fontSize: 18).X;
-            picker.Size = new(Math.Min(320, width + 12), 27);
+            float width = picker.GetThemeFont("font").GetStringSize(picker.Text, fontSize: 21).X;
+            picker.Size = new(Math.Min(332, width + 38), 33);
         }
         if (Metrics.Read(window) is not { } context || (!changed && ReferenceEquals(previous, context))) return;
         previous = context;
@@ -139,7 +169,7 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         }
         foreach (var row in pending.Values)
         {
-            row.Update(new(row.Id, "0", 0, ""));
+            row.Update(new(row.Id, "0", "", 0));
             row.MoveTo(rank++);
         }
     }
@@ -149,7 +179,7 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         bool solo = rows.Count == 1;
         root.Visible = solo || list.IsVisibleInTree();
         root.Modulate = solo ? Colors.White : list.Modulate;
-        root.Position = new(16 + (solo ? 0 : Math.Min(0, list.Position.X)), 82);
+        root.Position = new(16 + (solo ? 0 : Math.Min(0, list.Position.X)), 85);
         foreach (var row in rows) row.Draw(now, list);
     }
 

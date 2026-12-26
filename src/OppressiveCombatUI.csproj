@@ -10,8 +10,8 @@
     <RitsuMetricsDll Condition="'$(RitsuMetricsDll)' == ''">$(GameDir)\..\..\workshop\content\2868840\3764641362\STS2-RitsuMetrics.dll</RitsuMetricsDll>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="STS2-RitsuLib.Settings" HintPath="$(RitsuSettingsDll)" Private="false" />
-    <Reference Include="STS2-RitsuMetrics" HintPath="$(RitsuMetricsDll)" Private="false" />
+    <Reference Include="STS2-RitsuLib.Settings" SpecificVersion="false" HintPath="$(RitsuSettingsDll)" Private="false" />
+    <Reference Include="STS2-RitsuMetrics" SpecificVersion="false" HintPath="$(RitsuMetricsDll)" Private="false" />
     <Reference Include="Steamworks.NET" HintPath="$(GameData)\Steamworks.NET.dll" Private="false" />
     <Reference Include="sts2" HintPath="$(GameData)\sts2.dll" Private="false" />
     <Reference Include="GodotSharp" HintPath="$(GameData)\GodotSharp.dll" Private="false" />

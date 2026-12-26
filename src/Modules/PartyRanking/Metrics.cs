@@ -12,7 +12,14 @@ internal static class Metrics
 {
     private const BindingFlags All = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static | BindingFlags.Instance;
     private static Type TypeOf(string name) => typeof(DashboardRenderContext).Assembly.GetType("STS2RitsuMetrics." + name, true)!;
-    private static FieldInfo Field(Type type, string name) => type.GetField(name, All) ?? throw new MissingFieldException(type.FullName, name);
+    private static FieldInfo Field(Type type, string name, Type? expected = null)
+    {
+        if (type.GetField(name, All) is { } exact) return exact;
+        // A field rename is safe only if its type unambiguously identifies it.
+        if (expected != null && type.GetFields(All).Where(f => !f.IsStatic && f.FieldType == expected).ToArray() is [var unique])
+            return unique;
+        throw new MissingFieldException(type.FullName, name);
+    }
     private static PropertyInfo Property(Type type, string name) => type.GetProperty(name, All) ?? throw new MissingMemberException(type.FullName, name);
     private static MethodInfo Method(Type type, string name) => type.GetMethod(name, All) ?? throw new MissingMethodException(type.FullName, name);
 
@@ -20,30 +27,29 @@ internal static class Metrics
     private static readonly Type Window = TypeOf("Ui.DashboardWindow");
     private static readonly Type Meter = TypeOf("Ui.MetricMeterRenderer");
     private static readonly PropertyInfo Current = Property(TypeOf("Main"), "DashboardHost");
-    private static readonly FieldInfo Windows = Field(Host, "_windows");
+    private static readonly FieldInfo Windows = Field(Host, "_windows", typeof(Dictionary<,>).MakeGenericType(typeof(string), Window));
     private static readonly PropertyInfo Active = Property(Window, "ConsumesDashboardData");
     private static readonly FieldInfo Renderer = Field(Window, "_renderer");
-    private static readonly FieldInfo Error = Field(Window, "_rendererError");
-    private static readonly FieldInfo Context = Field(Meter, "_lastContext");
-    private static readonly FieldInfo Title = Field(Window, "_title");
+    private static readonly FieldInfo? Error = Window.GetField("_rendererError", All);
+    private static readonly FieldInfo Context = Field(Meter, "_lastContext", typeof(DashboardRenderContext));
+    private static readonly FieldInfo Title = Field(Window, "_title", typeof(DashboardDropdown));
     private static readonly FieldInfo Choices = Field(Window, "_dashboardSelections");
     private static readonly Type Choice = Choices.FieldType.GetElementType()!;
     private static readonly PropertyInfo Kind = Property(Choice, "DashboardId");
     private static readonly PropertyInfo Label = Property(Choice, "Title");
     private static readonly PropertyInfo Parameters = Property(Choice, "Parameters");
     private static readonly MethodInfo Select = Method(Window, "OnDashboardSelected");
-    private static readonly MethodInfo Entries = Method(Meter, "BuildMeterEntries");
-    private static readonly Type Entry = Entries.ReturnType.GetElementType()!;
-    private static readonly PropertyInfo Subject = Property(Entry, "Player");
-    private static readonly PropertyInfo Value = Property(Entry, "Value");
-    private static readonly MethodInfo Format = Method(Meter.BaseType!, "Format");
+    private static readonly MethodInfo? Entries = Meter.GetMethod("BuildMeterEntries", All, [typeof(CombatSnapshot), typeof(string), typeof(bool)]);
+    private static readonly Type? Entry = Entries?.ReturnType.GetElementType();
+    private static readonly PropertyInfo? Subject = Entry?.GetProperty("Player", All);
+    private static readonly PropertyInfo? Value = Entry?.GetProperty("Value", All);
     internal static readonly MethodInfo HitTest = Method(Window, "ContainsScreenPoint");
 
-    private static readonly MethodInfo NotifySettings = Method(Host, "OnSettingsChanged");
+    private static readonly MethodInfo? NotifySettings = Host.GetMethod("OnSettingsChanged", All, Type.EmptyTypes);
     internal static void SettingsChanged()
     {
         if (Current.GetValue(null) is CanvasLayer host && GodotObject.IsInstanceValid(host) && host.IsInsideTree())
-            NotifySettings.Invoke(host, null);
+            NotifySettings?.Invoke(host, null);
     }
 
     internal static Control? Find(bool includeHidden = false)
@@ -52,7 +58,7 @@ internal static class Metrics
         foreach (Control window in ((IDictionary)Windows.GetValue(host)!).Values)
             if (GodotObject.IsInstanceValid(window) && !window.IsQueuedForDeletion()
                 && (includeHidden || (window.IsVisibleInTree() && (bool)Active.GetValue(window)!))
-                && Error.GetValue(window) == null && Meter.IsInstanceOfType(Renderer.GetValue(window)))
+                && Error?.GetValue(window) == null && Meter.IsInstanceOfType(Renderer.GetValue(window)))
                 return window;
         return null;
     }
@@ -86,28 +92,35 @@ internal static class Metrics
         }
     }
 
-    internal record struct Score(ulong Id, string Text, float Share, string Color);
+    internal record struct Score(ulong Id, string Amount, string Percent, float Share);
+
+    private static IEnumerable<(PlayerMetricSnapshot Player, decimal Value)> Ordered(CombatSnapshot snapshot, string metric)
+    {
+        // Prefer the dashboard's own legacy attribution and summon grouping. The public
+        // player totals remain usable if a newer renderer drops its private row factory.
+        if (Entries is { IsStatic: true } && Subject?.PropertyType == typeof(PlayerMetricSnapshot)
+            && Value?.PropertyType == typeof(decimal) && Entries.Invoke(null, [snapshot, metric, false]) is Array entries)
+            return entries.Cast<object>().Select(e => ((PlayerMetricSnapshot)Subject.GetValue(e)!, (decimal)Value.GetValue(e)!));
+        return snapshot.Players.Select(p => (p, value: p.Totals.GetValueOrDefault(metric))).OrderByDescending(p => p.value);
+    }
+
     internal static IEnumerable<Score> Scores(DashboardRenderContext context, string metric)
     {
         if (context.Snapshot is not { } snapshot) yield break;
-        // One entry per player, including their summons. Keep the renderer's order and legacy attribution.
-        var entries = (Array)Entries.Invoke(null, [snapshot, metric, false])!;
-        decimal total = 0;
-        foreach (var entry in entries) total += (decimal)Value.GetValue(entry)!;
-        foreach (var entry in entries)
+        var entries = Ordered(snapshot, metric).ToArray();
+        decimal total = entries.Sum(e => e.Value);
+        foreach (var (player, value) in entries)
         {
-            var player = (PlayerMetricSnapshot)Subject.GetValue(entry)!;
             if (player.PlayerNetId is not ulong id) continue;
             if (player.AvailableMetrics is { } known && !known.Contains(metric))
             {
-                yield return new(id, "—", 0, player.IdentityColor);
+                yield return new(id, "—", "", 0);
                 continue;
             }
-            var value = (decimal)Value.GetValue(entry)!;
             var share = total > 0 ? value / total : 0;
-            var text = (string)Format.Invoke(null, [value])!;
-            if (context.ShowPercentages && total > 0) text += $"  ·  {100 * share:0.#}%";
-            yield return new(id, text, (float)share, player.IdentityColor);
+            var amount = value.ToString(value == decimal.Truncate(value) ? "N0" : "N1");
+            var percent = context.ShowPercentages && total > 0 ? $"{100 * share:0.#}%" : "";
+            yield return new(id, amount, percent, (float)share);
         }
     }
 }

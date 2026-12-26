@@ -22,26 +22,30 @@ internal static class RankingPage
     {
         var toggles = ModSettingsRegistry.GetPages().Where(page => page.ModId == Owner)
             .SelectMany(page => page.Sections).SelectMany(section => section.Entries)
-            .OfType<ToggleModSettingsEntryDefinition>().ToDictionary(entry => entry.Id);
-        var overlay = toggles["overlay_enabled"];
-        var percentages = toggles["show_percentages"];
+            .OfType<ToggleModSettingsEntryDefinition>().ToArray();
+        var overlay = toggles.FirstOrDefault(t => t.Id == "overlay_enabled");
+        var percentages = toggles.FirstOrDefault(t => t.Id == "show_percentages");
         ModSettingsRegistry.Register(Owner, page => page
             .WithTitle(Text("实时排名", "即時排名", "Live ranking"))
             .WithDescription(Text("压迫感战斗 UI · 左上角玩家栏", "壓迫感戰鬥 UI · 左上角玩家欄", "Oppressive Combat UI · Party HUD"))
             .WithSortOrder(100)
             .WithVisibleWhen(enabled)
-            .AddSection("party", section => section
-                .WithTitle(Text("排名指标", "排名指標", "Rank by"))
-                .AddCustom("metric", Text("排名指标", "排名指標", "Rank by"), _ => CreatePicker(enabled, fail))
-                .AddToggle("ranking", Text("显示实时排名", "顯示即時排名", "Show live ranking"), overlay.Binding, overlay.Description)
-                .AddToggle("percentages", percentages.Label, percentages.Binding, percentages.Description)), Id);
+            .AddSection("party", section =>
+            {
+                var title = Text("排名指标", "排名指標", "Rank by");
+                section.WithTitle(title).AddCustom("metric", title, _ => CreatePicker(enabled, fail));
+                if (overlay != null)
+                    section.AddToggle("ranking", Text("显示实时排名", "顯示即時排名", "Show live ranking"), overlay.Binding, overlay.Description);
+                if (percentages != null)
+                    section.AddToggle("percentages", percentages.Label, percentages.Binding, percentages.Description);
+            }), Id);
 
         // RitsuLib writes the binding directly. Unlike F10 it does not notify the
         // dashboard host, so ask the host to recheck its settings on an actual change.
         (bool, bool)? previous = null;
         return () =>
         {
-            var current = (overlay.Binding.Read(), percentages.Binding.Read());
+            var current = (overlay?.Binding.Read() ?? true, percentages?.Binding.Read() ?? true);
             if (previous != current) Metrics.SettingsChanged();
             previous = current;
         };
