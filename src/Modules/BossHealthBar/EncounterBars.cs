@@ -1,4 +1,5 @@
 using Godot;
+using OppressiveCombatUI.Core;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Nodes.Combat;
@@ -7,7 +8,7 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 namespace OppressiveCombatUI.Modules.BossHealthBar;
 
 /// <summary>Owns the slots for one encounter, independently of the lifetime of enemy sprites.</summary>
-internal sealed class EncounterBars(NCombatRoom room, CombatState state, Action<string> disable) : IDisposable
+internal sealed class EncounterBars(NCombatRoom room, CombatState state, CombatHudLayers layers, Action<string> disable) : IDisposable
 {
     private readonly Control root = new()
     {
@@ -16,7 +17,7 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, Action<
         FocusMode = Control.FocusModeEnum.None,
         // Native battle scenery and models are at -10. Leave the rest of the HUD at 0.
         ZAsRelative = false,
-        ZIndex = -7
+        ZIndex = CombatHudLayers.UpperBar
     };
     // Row geometry outlives the UI. An empty slot still contributes its original weight and gap.
     private sealed class Slot(Bar bar)
@@ -97,7 +98,9 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, Action<
         {
             SyncEnemies();
             var frame = PixelBar.Bounds(root);
+            layers.UpperBandOccupied = false;
             if (!frame.HasArea()) return;
+            bool onScreen = root.IsVisibleInTree();
             float y = frame.Position.Y;
             foreach (var row in rows)
             {
@@ -117,6 +120,7 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, Action<
                         bar.Dispose();
                         slot.Display = null;
                     }
+                    else if (onScreen) layers.UpperBandOccupied = true;
                 }
                 y = bottom + frame.Size.Y * .21f;
             }
@@ -147,6 +151,7 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, Action<
     {
         if (disposed) return;
         disposed = true;
+        layers.UpperBandOccupied = false;
         if (GodotObject.IsInstanceValid(tree)) tree.ProcessFrame -= Tick;
         ClearWave();
         if (!GodotObject.IsInstanceValid(root)) return;

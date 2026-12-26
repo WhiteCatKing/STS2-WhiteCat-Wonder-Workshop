@@ -22,13 +22,16 @@ internal sealed class StatusDrawer
         {
             Name = "StatusDrawer",
             Position = new(0, RowArt.Size.Y),
-            Visible = false,
+            Size = new(RowArt.Size.X, 1),
             ClipContents = true,
             MouseFilter = Control.MouseFilterEnum.Ignore
         };
         content = new Control { Name = "Powers", MouseFilter = Control.MouseFilterEnum.Ignore };
         meter.AddChild(clip);
         clip.AddChild(content);
+        // Native rows are composited separately. Include the clip itself in the
+        // group bounds even when all badge drawing is on the clipped child.
+        clip.Draw += () => clip.DrawRect(new Rect2(Vector2.Zero, clip.Size), Colors.Transparent);
         content.Draw += () => { try { Paint(); } catch (Exception e) { fail(e); } };
     }
 
@@ -58,13 +61,18 @@ internal sealed class StatusDrawer
             target = next;
             time = 0;
         }
-        if (height == target) return;
-        time = Math.Min(1, time + dt / .21f);
-        height = Mathf.Lerp(start, target, time * time * (3 - 2 * time));
-        clip.Visible = height > 0;
-        clip.Size = new(RowArt.Size.X, height);
-        // The entire sheet emerges from behind the main row.
-        content.Position = new(0, target == 0 ? height - start : Math.Min(0, height - target));
+        if (height != target)
+        {
+            time = Math.Min(1, time + dt / .21f);
+            height = Mathf.Lerp(start, target, time * time * (3 - 2 * time));
+        }
+
+        // A zero/subpixel clip can be ignored for one frame on reveal. Keep the
+        // clipping control mounted at full size and slide only the sheet behind it.
+        float full = 6 + Cell * ((badges.Count + Columns - 1) / Columns);
+        clip.Size = new(RowArt.Size.X, full);
+        content.Position = new(0, Math.Min(0, height - full));
+        content.Modulate = new Color(1, 1, 1, Math.Min(1, height / 3));
     }
 
     private void Paint()

@@ -9,7 +9,7 @@ using OppressiveCombatUI.Core;
 
 namespace OppressiveCombatUI.Modules.BossHealthBar;
 
-internal sealed class Module : IUiModule
+internal sealed class Module(CombatHudLayers layers) : IUiModule
 {
     private const string Owner = "OppressiveCombatUI.BossHealthBar";
     private readonly Harmony harmony = new(Owner);
@@ -44,7 +44,7 @@ internal sealed class Module : IUiModule
             Reset();
             if (state.Encounter?.RoomType is not (RoomType.Boss or RoomType.Elite)) return;
             if (NCombatRoom.Instance is not { Ui: not null } room) return;
-            active = new EncounterBars(room, state, reason => disable?.Invoke(reason));
+            active = new EncounterBars(room, state, layers, reason => disable?.Invoke(reason));
             active.Mount();
         }
         catch (Exception e)

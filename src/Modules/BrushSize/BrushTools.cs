@@ -36,7 +36,8 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
     private readonly BrushPreview preview = new();
     private HBoxContainer? row;
     public bool Shared { get; } = RunManager.Instance.NetService is NetHostGameService or NetClientGameService;
-    private float value;
+    private static readonly LocalOption<float> PositionPreference = new("BrushSize", "slider", 0);
+    private float value = PositionPreference.Value is >= 0 and <= 1 ? PositionPreference.Value : 0;
     private bool hover, dragging, mounted, tipShown;
     private float originalWidth, expandedWidth;
     public NMapScreen Map => map;
@@ -232,6 +233,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
     {
         float t = (x - Inset) / Track;
         value = Math.Clamp(t, 0f, 1f);
+        if (!dragging) PositionPreference.Value = value;
         slider.QueueRedraw();
     }
 
@@ -288,6 +290,7 @@ internal sealed class BrushTools(NMapScreen map, BrushPresentation brush, Action
     {
         RemoveTip();
         if (!brush.PreviewVisible && !dragging) return;
+        if (dragging) PositionPreference.Value = value;
         dragging = brush.PreviewVisible = false;
         if (IsInstanceValid(slider)) slider.Hide();
         if (IsInstanceValid(stars)) stars.Hide();

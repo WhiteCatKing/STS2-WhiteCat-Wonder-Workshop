@@ -1,4 +1,5 @@
 using Godot;
+using OppressiveCombatUI.Core;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
@@ -20,6 +21,9 @@ internal sealed class PlayerRow : IDisposable
     private readonly RowArt art;
     private readonly StatusDrawer drawer;
     private readonly int baseZ;
+    private readonly bool relative;
+    private readonly SoftFocus? focus;
+    private bool recessed;
     private int lastZ;
     private float scale = 1, startScale = 1, progress = 1, lift, startLift, start, y;
     private Vector2 last;
@@ -40,6 +44,7 @@ internal sealed class PlayerRow : IDisposable
         if (native != null)
         {
             body = native;
+            focus = new SoftFocus(body);
             if (!body.Scale.IsEqualApprox(Vector2.One) || body.HasNode("OCU_Meter") || body.ClipContents)
                 throw new InvalidOperationException("Native player row already has a custom layout.");
             health = body.GetNode<Control>("%HealthBar");
@@ -72,6 +77,7 @@ internal sealed class PlayerRow : IDisposable
         iconScale = icon.Scale;
         fittedScale = iconScale * 60 / Math.Max(1, Math.Max(icon.Size.X * iconScale.X, icon.Size.Y * iconScale.Y));
         fittedIcon = RowArt.Center - icon.Size * fittedScale * .5f - icon.PivotOffset * (Vector2.One - fittedScale);
+        relative = body.ZAsRelative;
         baseZ = lastZ = body.ZIndex;
         meter = new Control { Name = "OCU_Meter", Size = RowArt.Size, MouseFilter = Control.MouseFilterEnum.Ignore };
         body.AddChild(meter);
@@ -165,6 +171,22 @@ internal sealed class PlayerRow : IDisposable
         scale = Mathf.Lerp(Mathf.Lerp(startScale, 1.14f, take), final, land) - .022f * hit;
     }
 
+    internal Rect2 Bounds => new(body.GlobalPosition, new Vector2(RowArt.Size.X, RowArt.Size.Y + drawer.Height) * scale);
+    internal bool Owns(Control hit) => native != null && (native == hit || native.IsAncestorOf(hit));
+
+    internal void SetDepth(bool behind)
+    {
+        if (native == null) return;
+        if (recessed != behind)
+        {
+            focus!.Set(behind);
+            native.ZAsRelative = behind ? false : relative;
+            recessed = behind;
+        }
+        lastZ = behind ? CombatHudLayers.Recessed + (lift > 0 ? 1 : 0) : baseZ + (lift > 0 ? 6 : 0);
+        native.ZIndex = lastZ;
+    }
+
     internal void Draw(ulong now, float dt, float end, NMultiplayerPlayerStateContainer parent)
     {
         if (!GodotObject.IsInstanceValid(body) || !GodotObject.IsInstanceValid(meter) ||
@@ -181,12 +203,10 @@ internal sealed class PlayerRow : IDisposable
             if (health != null) { health.VisibilityLayer = 0; top!.VisibilityLayer = 0; }
         }
         Pose(end, dt);
-        lastZ = baseZ + (lift > 0 ? 6 : 0);
         var offset = new Vector2(10 * lift, 44 + y - (scale - 1) * RowArt.Size.Y / 2);
         last = (native != null ? root.Position + offset - parent.Position : offset) + body.PivotOffset * (scale - 1);
         body.Position = last;
         body.Scale = Vector2.One * scale;
-        body.ZIndex = lastZ;
         if (native != null)
         {
             // Vanilla writes a deferred width on focus. Use local coordinates throughout, including while lifted.
@@ -202,6 +222,7 @@ internal sealed class PlayerRow : IDisposable
 
     public void Dispose()
     {
+        focus?.Set(false);
         SetGray(false);
         if (native == null || !GodotObject.IsInstanceValid(native)) return;
         if (placed)
@@ -222,6 +243,7 @@ internal sealed class PlayerRow : IDisposable
             }
             if (native.Position.IsEqualApprox(last)) native.Position = origin;
             if (native.Scale.IsEqualApprox(Vector2.One * scale)) native.Scale = Vector2.One;
+            if (recessed && !native.ZAsRelative) native.ZAsRelative = relative;
             if (native.ZIndex == lastZ) native.ZIndex = baseZ;
         }
         if (GodotObject.IsInstanceValid(meter))

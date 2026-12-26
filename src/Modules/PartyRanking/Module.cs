@@ -6,7 +6,7 @@ using OppressiveCombatUI.Core;
 
 namespace OppressiveCombatUI.Modules.PartyRanking;
 
-internal sealed class Module : IUiModule
+internal sealed class Module(CombatHudLayers layers) : IUiModule
 {
     private readonly Harmony harmony = new("OppressiveCombatUI.PartyRanking");
     private static Control? suppressed;
@@ -62,7 +62,7 @@ internal sealed class Module : IUiModule
                     if (ranking == null)
                     {
                         if (Metrics.Read(window) == null || (state.Players.Count > 1 && list!.GetChildCount() < state.Players.Count)) return;
-                        ranking = new Ranking(list!, window, Fail);
+                        ranking = new Ranking(list!, window, layers, Fail);
                         ranking.Mount(state.Players);
                         suppressed = window;
                     }

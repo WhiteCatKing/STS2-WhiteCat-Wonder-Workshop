@@ -1,4 +1,5 @@
 using Godot;
+using OppressiveCombatUI.Core;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Potions;
 using MegaCrit.Sts2.Core.Models.Potions;
@@ -10,7 +11,7 @@ using STS2RitsuMetrics.Ui;
 
 namespace OppressiveCombatUI.Modules.PartyRanking;
 
-internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control window, Action<Exception> fail) : IDisposable
+internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control window, CombatHudLayers layers, Action<Exception> fail) : IDisposable
 {
     internal NMultiplayerPlayerStateContainer List => list;
     internal Control Window => window;
@@ -38,8 +39,11 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         if (node is NPotionPopup popup && popup.GetParent() is NPotionHolder { Potion.Model: FoulPotion })
             potionMenu = popup;
     }
-    private static bool showPowers = true;
-    private readonly Button toggle = new() { Name = "StatusToggle", ToggleMode = true, ButtonPressed = showPowers };
+    private static readonly LocalOption<bool> ShowPowers = new("PartyRanking", "show-powers", true);
+    private static readonly LocalOption<bool> Pin = new("PartyRanking", "pin", false);
+    private readonly Button toggle = new() { Name = "StatusToggle" };
+    private readonly Button pin = new() { Name = "LayerToggle" };
+    private SoftFocus? softFocus;
     private ulong previousFrame;
     private readonly List<PlayerRow> visual = [];
 
@@ -55,20 +59,9 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         var font = Metrics.Selector(window).GetThemeFont("font");
         ButtonStyle(picker, font, 21, Colors.White);
         ButtonStyle(settings, font, 18, new Color("bcd0d3"));
-        ButtonStyle(toggle, font, 16, new Color("d4e4e7"));
-        toggle.Alignment = HorizontalAlignment.Right;
-        foreach (var style in new[] { "normal", "hover", "pressed", "focus", "hover_pressed" })
-            toggle.AddThemeStyleboxOverride(style, new StyleBoxEmpty { ContentMarginRight = 28 });
-        toggle.Draw += () =>
-        {
-            var pos = new Vector2(toggle.Size.X - 21, 8);
-            toggle.DrawRect(new Rect2(pos, new(17, 17)), new Color("071520cc"));
-            toggle.DrawRect(new Rect2(pos, new(17, 17)), new Color("cde1e8"), false, 1.5f, true);
-            if (toggle.ButtonPressed)
-                toggle.DrawPolyline([pos + new Vector2(3, 8), pos + new Vector2(7, 12), pos + new Vector2(14, 4)], new Color("91e6ed"), 2.4f, true);
-        };
-        toggle.Toggled += value => showPowers = value;
-        root.AddChild(toggle);
+        softFocus = new SoftFocus(root);
+        AddToggle(toggle, font, ShowPowers);
+        AddToggle(pin, font, Pin);
         Decorate(picker, true);
         Decorate(settings, false);
         picker.ItemSelected += Choose;
@@ -96,6 +89,27 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         window.VisibilityLayer = 0;
         window.MouseBehaviorRecursive = Control.MouseBehaviorRecursiveEnum.Disabled;
         window.FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Disabled;
+    }
+
+    private void AddToggle(Button toggle, Font font, LocalOption<bool> option)
+    {
+        ButtonStyle(toggle, font, 16, new Color("d4e4e7"));
+        toggle.Alignment = HorizontalAlignment.Right;
+        foreach (var style in new[] { "normal", "hover", "pressed", "focus", "hover_pressed" })
+            toggle.AddThemeStyleboxOverride(style, new StyleBoxEmpty { ContentMarginRight = 28 });
+        toggle.Draw += () =>
+        {
+            var pos = new Vector2(toggle.Size.X - 21, 8);
+            toggle.DrawRect(new Rect2(pos, new(17, 17)), new Color("071520cc"));
+            toggle.DrawRect(new Rect2(pos, new(17, 17)), new Color("cde1e8"), false, 1.5f, true);
+            if (toggle.ButtonPressed)
+                toggle.DrawPolyline([pos + new Vector2(3, 8), pos + new Vector2(7, 12), pos + new Vector2(14, 4)], new Color("91e6ed"), 2.4f, true);
+        };
+        toggle.ToggleMode = true;
+        toggle.SetPressedNoSignal(option.Value);
+        toggle.Toggled += value => option.Value = value;
+        toggle.Size = new(130, 33);
+        root.AddChild(toggle);
     }
 
     private static void Decorate(Button button, bool header)
@@ -180,6 +194,10 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
                 "kor" => "상태 표시",
                 _ => "Status effects"
             };
+            pin.Text = LocManager.Instance.Language switch
+            {
+                "zhs" => "图层提高", "zht" => "圖層提高", "jpn" => "前面に固定", "kor" => "앞에 고정", _ => "Pin on top"
+            };
             settings.Text = LocManager.Instance.Language switch
             {
                 "zhs" => "排名设置",
@@ -201,7 +219,6 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
             picker.ClipText = true;
             picker.Size = new(Math.Min(222, width + 56), 33);
             toggle.Position = new(228, 0);
-            toggle.Size = new(130, 33);
         }
         foreach (var row in rows) row.Refresh();
         if (Metrics.Read(window) is not { } context || (!changed && ReferenceEquals(previous, context))) return;
@@ -237,7 +254,7 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         else if (!picking) picking = rows.Any(row => row.CanTarget(manager!));
         bool freeze = picking || (GodotObject.IsInstanceValid(potionMenu) && !potionMenu!.IsMarkedForRemoval
             && potionMenu.IsVisibleInTree());
-        foreach (var row in rows) row.Layout(dt, showPowers, freeze, freeze && !locked);
+        foreach (var row in rows) row.Layout(dt, toggle.ButtonPressed, freeze, freeze && !locked);
         locked = freeze;
         visual.Sort((a, b) => a.Slot.CompareTo(b.Slot));
         float y = 0;
@@ -247,10 +264,31 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
             y += 97 + row.Extra;
         }
         settings.Position = new(0, 39 + y);
+        pin.Position = new(228, settings.Position.Y - 1);
+        bool behind = layers.UpperBandOccupied && !pin.ButtonPressed && !PointerInside();
+        root.ZIndex = behind ? CombatHudLayers.Recessed : 0;
+        softFocus!.Set(behind);
+        foreach (var row in rows) row.SetDepth(behind);
+    }
+
+    private bool PointerInside()
+    {
+        // Use actual transformed bounds, including gaps and the visible part of each
+        // drawer. No extra Control consuming mouse input over the combat scene.
+        var hit = root.GetViewport().GuiGetHoveredControl();
+        if (hit != null && root.IsAncestorOf(hit)) return true;
+        var bounds = new Rect2(root.GlobalPosition, new Vector2(358, pin.Position.Y + pin.Size.Y));
+        foreach (var row in rows)
+        {
+            if (hit != null && row.Owns(hit)) return true;
+            bounds = bounds.Merge(row.Bounds);
+        }
+        return bounds.HasPoint(root.GetGlobalMousePosition());
     }
 
     public void Dispose()
     {
+        softFocus?.Set(false);
         if (GodotObject.IsInstanceValid(tree)) tree!.NodeAdded -= ObservePopup;
         if (hidden && GodotObject.IsInstanceValid(window))
         {

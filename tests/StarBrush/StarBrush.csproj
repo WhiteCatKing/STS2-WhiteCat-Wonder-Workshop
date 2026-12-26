@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="../../src/Modules/BrushSize/WideStroke.cs" Link="WideStroke.cs" />
     <Compile Include="../../src/Modules/BrushSize/WidthScale.cs" Link="WidthScale.cs" />
+    <Compile Include="../../src/Core/LocalOption.cs" Link="LocalOption.cs" />
     <Compile Include="../../src/Core/BrushPresentation.cs" Link="BrushPresentation.cs" />
     <Compile Include="../../src/Modules/StarBrush/StrokeCoverage.cs" Link="StrokeCoverage.cs" />
     <Compile Include="../../src/Modules/StarBrush/RiftEffects.cs" Link="RiftEffects.cs" />
