@@ -20,7 +20,7 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
     private readonly PowerRows powers = new(container);
     private readonly SelectionHalo? halo = node.GetNodeOrNull<NSelectionReticle>("%SelectionReticle") is { } reticle
         ? new SelectionHalo(reticle) : null;
-    private readonly BlockBadge block = new(native.GetNode<Control>("%BlockContainer"));
+    private readonly BlockBadge block = new(native, native.GetNode<Control>("%BlockContainer"));
     private readonly LayerOverride shield = new(native.GetNode<Control>("%BlockContainer"), -5);
     private readonly LayerOverride buffs = new(container, -5);
     private readonly LayerOverride intents = new(node.IntentContainer, -3);
@@ -32,12 +32,8 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         public void Apply()
         {
             if (!GodotObject.IsInstanceValid(target)) return;
-            if (applied)
-            {
-                if (target.ZAsRelative || target.ZIndex < layer)
-                    throw new InvalidOperationException($"{target.Name} draw order was taken over");
-                return;
-            }
+            // Leave later draw-order changes alone until the original pair returns.
+            if (target.ZAsRelative != relative || target.ZIndex != index) return;
             if (!relative && index >= layer) return;
             target.ZAsRelative = false;
             target.ZIndex = layer;
@@ -46,6 +42,7 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         public void Restore()
         {
             if (!applied || !GodotObject.IsInstanceValid(target)) return;
+            applied = false;
             if (!target.ZAsRelative && target.ZIndex == layer)
             {
                 target.ZIndex = index;
@@ -71,12 +68,7 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
     public bool Finished => dead && !view.Visible &&
         (!GodotObject.IsInstanceValid(native) || !native.IsVisibleInTree() ||
          native.GetParent() is not CanvasItem display || display.Modulate.A <= .001f);
-    public NCreature Node { get; } = node;
     public bool NeedsNewPhase => dead && boss.IsAlive && boss.Monster is TestSubject;
-    public Creature Enemy => boss;
-    public int Weight { get; } = Math.Max(1, boss.MaxHp);
-    public float Center { get; } = node.Hitbox.GetGlobalRect().GetCenter().X;
-    public bool Secondary { get; } = boss.Monster is KinFollower or TorchHeadAmalgam || boss.IsSecondaryEnemy;
     private readonly ForegroundPalette palette = new();
     private readonly PixelBar art = new();
     private readonly List<Hit> hits = [];
@@ -101,7 +93,6 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         view.TreeExiting += Dispose;
         boss.CurrentHpChanged += Changed;
         boss.MaxHpChanged += Rescale;
-        powers.Mount();
 
         palette.Mount(view, native);
         RenderingServer.FramePreDraw += BeforeDraw;
@@ -122,10 +113,27 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
             if (!GodotObject.IsInstanceValid(view) || !view.IsInsideTree() || view.IsQueuedForDeletion() ||
                 !GodotObject.IsInstanceValid(native) || !native.IsInsideTree() || native.IsQueuedForDeletion()) return;
             bool alive = !dead && boss.IsAlive;
-            block.Place(view, lastBox, alive);
+            if (suspended) return;
+            if (block.Place(view, lastBox, alive)) shield.Apply();
+            else shield.Restore();
             if (alive) palette.Refresh(view, boss);
         }
         catch (Exception e) { fail(e); }
+    }
+
+    private bool suspended;
+    public bool Visible => !suspended && view.Visible;
+    public bool Intact => !disposed && GodotObject.IsInstanceValid(native) && !native.IsQueuedForDeletion() &&
+        GodotObject.IsInstanceValid(container) && !container.IsQueuedForDeletion() && block.Valid && palette.Intact;
+
+    private void ReleaseLayout()
+    {
+        shield.Restore();
+        block.Restore();
+        buffs.Restore();
+        intents.Restore();
+        powers.Restore();
+        palette.Release();
     }
 
     private Rect2 lastBox;
@@ -137,13 +145,25 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         bool alive = retained && boss.IsAlive;
         if (alive)
         {
-            if (palette.TakenOver)
-                throw new InvalidOperationException("Another UI took over the health bar");
-            shield.Apply();
-            buffs.Apply();
+            if (!palette.TryRoute())
+            {
+                if (!suspended)
+                {
+                    suspended = true;
+                    view.Hide();
+                    ReleaseLayout();
+                }
+                return box.End.Y;
+            }
+            suspended = false;
             intents.Apply();
             numbers = boss.HpDisplay.ShowsNumbers() ||
                 (boss.Monster is WaterfallGiant && boss.HpDisplay == HpDisplay.InfiniteWithoutNumbers);
+        }
+        if (suspended)
+        {
+            dead = true;
+            return box.End.Y;
         }
         if (dead == alive)
         {
@@ -173,7 +193,10 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
             Redraw();
         }
         halo?.Update(box, alive);
-        return powers.Layout(view, box, alive);
+        float bottom = powers.Layout(view, box, alive);
+        if (powers.Active) buffs.Apply();
+        else buffs.Restore();
+        return bottom;
     }
 
     private void UpdateFade(bool retiring)
@@ -252,11 +275,7 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         boss.CurrentHpChanged -= Changed;
         boss.MaxHpChanged -= Rescale;
         RenderingServer.FramePreDraw -= BeforeDraw;
-        shield.Restore();
-        block.Restore();
-        buffs.Restore();
-        intents.Restore();
-        powers.Restore();
+        ReleaseLayout();
         if (GodotObject.IsInstanceValid(view)) view.Material = null;
         halo?.Dispose();
         palette.Dispose();

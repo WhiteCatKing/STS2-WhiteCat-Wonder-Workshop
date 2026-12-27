@@ -27,10 +27,33 @@ internal sealed class ForegroundPalette : IDisposable
     private float start, end;
     private (int Left, int Width, HealthSegments Edges, Color Life, Color Poison, Color Doom)? previous;
     private bool routed;
-    public bool TakenOver => routed && GodotObject.IsInstanceValid(container) &&
-        (!container.Visible || layers.Keys.Any(item => !GodotObject.IsInstanceValid(item) || item.VisibilityLayer != 0) ||
-         (GodotObject.IsInstanceValid(foreground) &&
-          (foreground.GetParent() != container || !foreground.Visible)));
+    private bool previouslyRouted;
+
+    public bool Intact
+    {
+        get
+        {
+            if (!GodotObject.IsInstanceValid(foreground) || foreground.IsQueuedForDeletion()) return false;
+            foreach (var part in layers.Keys)
+                if (!GodotObject.IsInstanceValid(part) || part.IsQueuedForDeletion()) return false;
+            return true;
+        }
+    }
+
+    public static bool Ready(NHealthBar native)
+    {
+        var container = native.HpBarContainer;
+        var front = native.GetNodeOrNull<Control>("%HpForegroundContainer");
+        if (!GodotObject.IsInstanceValid(container) || container.IsQueuedForDeletion() ||
+            !container.Visible || container.VisibilityLayer == 0 || front == null || !front.Visible ||
+            front.GetParent() != container || front.VisibilityLayer == 0 || !front.IsInsideTree()) return false;
+        foreach (var path in Required)
+            if (native.GetNodeOrNull<Control>(path) is not { } part || part.IsQueuedForDeletion()) return false;
+        return native.GetNodeOrNull<Label>("%HpLabel") != null;
+    }
+
+    private static readonly string[] Required =
+        ["%HpForeground", "%PoisonForeground", "%DoomForeground", "%HpMiddleground", "%BlockContainer"];
 
     public void Mount(Control view, NHealthBar native)
     {
@@ -41,10 +64,6 @@ internal sealed class ForegroundPalette : IDisposable
         container = native.HpBarContainer;
         foreground = native.GetNode<Control>("%HpForegroundContainer");
         var delayed = native.GetNode<Control>("%HpMiddleground");
-        if (foreground.GetParent() != container || !foreground.IsInsideTree() ||
-            !container.Visible || !foreground.Visible || container.VisibilityLayer == 0 || foreground.VisibilityLayer == 0)
-            throw new InvalidOperationException("Unsupported health bar hierarchy");
-
         view.AddChild(swatch);
         shader.Code = PaletteShader;
         material.Shader = shader;
@@ -56,12 +75,26 @@ internal sealed class ForegroundPalette : IDisposable
         // Exclude native padding and corners from the extension pass without
         // changing node paths, layout, mod hooks, or the game's Visible flags.
         foreach (Control part in new[] { container, delayed, life, poison, doom })
-        {
             layers.Add(part, part.VisibilityLayer);
-            part.VisibilityLayer = 0;
+    }
+
+    public bool TryRoute()
+    {
+        if (container == null || foreground == null || !foreground.IsInsideTree() ||
+            foreground.GetParent() != container || !container.Visible || !foreground.Visible ||
+            foreground.VisibilityLayer == 0) return false;
+        // A temporary overlay can restore a snapshot taken while the native fill
+        // was already routed. Accept that snapshot as well as the original layers.
+        foreach (var (part, original) in layers)
+        {
+            uint current = part.VisibilityLayer;
+            if (routed ? current != 0 : current != original && !(previouslyRouted && current == 0)) return false;
         }
-        routed = true;
+        if (routed) return true;
+        foreach (var part in layers.Keys) part.VisibilityLayer = 0;
+        previouslyRouted = routed = true;
         RenderingServer.CanvasItemSetParent(foreground.GetCanvasItem(), swatch.World2D.Canvas);
+        return true;
     }
 
     private void UpdateTransform()
@@ -103,17 +136,21 @@ internal sealed class ForegroundPalette : IDisposable
         material.SetShaderParameter("doom_tint", state.Doom);
     }
 
-    public void Dispose()
+    public void Release()
     {
-        if (GodotObject.IsInstanceValid(foreground))
-        {
-            foreground.ItemRectChanged -= UpdateTransform;
-            if (routed && GodotObject.IsInstanceValid(container) &&
-                foreground.IsInsideTree() && foreground.GetParent() == container)
-                RenderingServer.CanvasItemSetParent(foreground.GetCanvasItem(), container.GetCanvasItem());
-        }
+        if (!routed) return;
+        routed = false;
+        if (GodotObject.IsInstanceValid(foreground) && GodotObject.IsInstanceValid(container) &&
+            foreground.IsInsideTree() && foreground.GetParent() == container)
+            RenderingServer.CanvasItemSetParent(foreground.GetCanvasItem(), container.GetCanvasItem());
         foreach (var (item, layer) in layers)
             if (GodotObject.IsInstanceValid(item) && item.VisibilityLayer == 0) item.VisibilityLayer = layer;
+    }
+
+    public void Dispose()
+    {
+        Release();
+        if (GodotObject.IsInstanceValid(foreground)) foreground.ItemRectChanged -= UpdateTransform;
         layers.Clear();
         if (GodotObject.IsInstanceValid(swatch)) swatch.QueueFree();
         material.Dispose();

@@ -13,7 +13,7 @@ internal sealed class PowerRows(NPowerContainer container)
     private bool hidden;
     private const float Gap = 3;
 
-    public void Mount() => container.Scale = scale * 1.12f;
+    public bool Active { get; private set; }
 
     private int Columns(float cell, int count) =>
         Math.Max((count + 1) / 2, Mathf.CeilToInt(container.Size.X / Math.Max(cell, 1)));
@@ -23,8 +23,13 @@ internal sealed class PowerRows(NPowerContainer container)
     {
         float bottom = bar.End.Y;
         if (!GodotObject.IsInstanceValid(container) || !container.IsInsideTree()) return bottom;
-        if (container.GetParent() != parent || !container.Scale.IsEqualApprox(scale * 1.12f))
-            throw new InvalidOperationException("PowerContainer layout was taken over");
+        if (container.GetParent() != parent) return bottom;
+        var enlarged = scale * 1.12f;
+        if (!container.Scale.IsEqualApprox(enlarged) && !container.Scale.IsEqualApprox(scale))
+        {
+            Restore();
+            return bottom;
+        }
         if (!alive)
         {
             if (container.Visible) { container.Hide(); hidden = true; }
@@ -33,13 +38,10 @@ internal sealed class PowerRows(NPowerContainer container)
         if (hidden) { container.Show(); hidden = false; }
         if (!container.IsVisibleInTree() || container.GetChildCount() == 0) return bottom;
 
-        var relative = view.GetGlobalTransformWithCanvas().AffineInverse() * container.GetGlobalTransformWithCanvas();
-        if (Math.Abs(relative.Determinant()) < .0001f) return bottom;
-        var inverse = relative.AffineInverse();
         icons.Clear();
         for (int i = 0; i < container.GetChildCount(); ++i)
             if (container.GetChild(i) is NPower icon && icon.Visible && !icon.IsQueuedForDeletion())
-                icons.Add((icon, icon.Size * icon.Scale.Abs() * relative.Scale.Abs()));
+                icons.Add((icon, icon.Size * icon.Scale.Abs()));
 
         // The native refresh resets icons to its own grid on a power/size change.
         // A different layout written between our frames belongs to another mod.
@@ -53,9 +55,17 @@ internal sealed class PowerRows(NPowerContainer container)
                 var grid = new Vector2(i % columns, i / columns) * cell;
                 if (icon.Position.DistanceSquaredTo(grid) < .01f ||
                     (placed.TryGetValue(icon, out var last) && icon.Position.IsEqualApprox(last))) continue;
-                throw new InvalidOperationException("Power icons have an external layout");
+                Restore();
+                return bottom;
             }
         }
+        if (!container.Scale.IsEqualApprox(enlarged)) container.Scale = enlarged;
+        Active = true;
+        var relative = view.GetGlobalTransformWithCanvas().AffineInverse() * container.GetGlobalTransformWithCanvas();
+        if (Math.Abs(relative.Determinant()) < .0001f) return bottom;
+        var inverse = relative.AffineInverse();
+        for (int i = 0; i < icons.Count; i++)
+            icons[i] = (icons[i].Icon, icons[i].Size * relative.Scale.Abs());
         placed.Clear();
         float available = bar.Size.X - 2 * Gap;
         for (int first = 0; first < icons.Count;)
@@ -92,8 +102,10 @@ internal sealed class PowerRows(NPowerContainer container)
     {
         if (!GodotObject.IsInstanceValid(container) || container.IsQueuedForDeletion()) return;
         if (container.GetParent() != parent) return;
+        if (hidden) { container.Show(); hidden = false; }
+        if (!Active) return;
+        Active = false;
         if (container.Scale.IsEqualApprox(scale * 1.12f)) container.Scale = scale;
-        if (hidden) container.Show();
         // Only put back icons still at our last position. A full UpdatePositions()
         // would also overwrite icons another mod moved since our last pass.
         if (placed.Count == 0 || !container.IsInsideTree()) return;
@@ -107,6 +119,6 @@ internal sealed class PowerRows(NPowerContainer container)
             if (placed.TryGetValue(icon, out var pos) && icon.Position.IsEqualApprox(pos))
                 icon.Position = new Vector2(i % columns, i / columns) * cell;
         }
-        placed.Clear();
+        // Keep last placements for UI that restores its pre-conflict snapshot.
     }
 }

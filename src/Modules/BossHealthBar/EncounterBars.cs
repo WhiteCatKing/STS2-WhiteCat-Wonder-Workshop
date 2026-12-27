@@ -22,13 +22,14 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, CombatH
         ZIndex = CombatHudLayers.UpperBar
     };
     // Row geometry outlives the UI. An empty slot still contributes its original weight and gap.
-    private sealed class Slot(Bar bar)
+    private sealed class Slot(Creature enemy, NCreature node)
     {
-        public readonly Creature Enemy = bar.Enemy;
-        public readonly int Weight = bar.Weight;
-        public readonly float Center = bar.Center;
-        public readonly bool Secondary = bar.Secondary;
-        public Bar? Display = bar;
+        public readonly Creature Enemy = enemy;
+        public readonly int Weight = Math.Max(1, enemy.MaxHp);
+        public readonly float Center = node.Hitbox.GetGlobalRect().GetCenter().X;
+        public readonly bool Secondary = enemy.Monster is KinFollower or TorchHeadAmalgam || enemy.IsSecondaryEnemy;
+        public NCreature Node = node;
+        public Bar? Display;
     }
     private readonly Dictionary<Creature, Slot> slots = [];
     private readonly List<Slot[]> rows = [];
@@ -47,8 +48,8 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, CombatH
     }
 
     // CreatureNodes excludes sprites already handed off to the death animation.
-    private bool Retained(Slot slot) => slot.Display is { } bar && state.Enemies.Contains(slot.Enemy) &&
-        GodotObject.IsInstanceValid(bar.Node) && room.CreatureNodes.Contains(bar.Node);
+    private bool Retained(Slot slot) => state.Enemies.Contains(slot.Enemy) &&
+        GodotObject.IsInstanceValid(slot.Node) && room.CreatureNodes.Contains(slot.Node);
 
     private void SyncEnemies()
     {
@@ -59,29 +60,33 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, CombatH
             var enemy = enemies[i];
             if (!enemy.IsAlive || enemy.MaxHp <= 0) continue;
             slots.TryGetValue(enemy, out var slot);
-            if (slot?.Display is { NeedsNewPhase: false } && Retained(slot)) continue;
-            // A creature may enter combat state before its visual nodes are in the tree.
+            if (slot?.Display is { NeedsNewPhase: false, Intact: true } && Retained(slot)) continue;
+            if (slot?.Display is { } previous)
+            {
+                previous.Dispose();
+                slot.Display = null;
+            }
+
+            // Reserve the segment even if a mod temporarily owns the native display.
             var node = room.GetCreatureNode(enemy);
             if (!GodotObject.IsInstanceValid(node) || !node!.IsNodeReady() || !node.IsVisibleInTree()) continue;
-            var display = node.GetNodeOrNull<NCreatureStateDisplay>("%HealthBar");
-            var native = display?.GetNodeOrNull<NHealthBar>("%HealthBar");
-            var powers = display?.GetNodeOrNull<NPowerContainer>("%PowerContainer");
-            if (powers == null || native == null || native.GetNodeOrNull<Control>("%BlockContainer") == null)
-                throw new InvalidOperationException("Native enemy UI was replaced or is incomplete");
-
-            // A mod can bring the same creature back even after its previous UI was released.
-            if (slot == null && newcomers == null && slots.Count > 0 && !slots.Values.Any(Retained))
-                ClearWave();
-            slot?.Display?.Dispose();
-            var bar = new Bar(root, enemy, node, native, powers, Fail);
             if (slot == null)
             {
-                slot = new Slot(bar);
+                if (newcomers == null && slots.Count > 0 && !slots.Values.Any(Retained)) ClearWave();
+                slot = new Slot(enemy, node);
                 slots.Add(enemy, slot);
                 (newcomers ??= []).Add(slot);
             }
-            else slot.Display = bar;
-            bar.Mount();
+            else slot.Node = node;
+
+            var display = node.GetNodeOrNull<NCreatureStateDisplay>("%HealthBar");
+            var native = display?.GetNodeOrNull<NHealthBar>("%HealthBar");
+            var powers = display?.GetNodeOrNull<NPowerContainer>("%PowerContainer");
+            if (powers == null || powers.IsQueuedForDeletion() || native == null || !native.IsNodeReady() ||
+                native.IsQueuedForDeletion() || !ForegroundPalette.Ready(native)) continue;
+
+            slot.Display = new Bar(root, enemy, node, native, powers, Fail);
+            slot.Display.Mount();
         }
         if (newcomers == null) return;
 
@@ -132,7 +137,7 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, CombatH
                         bar.Dispose();
                         slot.Display = null;
                     }
-                    else if (onScreen) layers.UpperBandOccupied = true;
+                    else if (onScreen && bar.Visible) layers.UpperBandOccupied = true;
                 }
                 y = bottom + frame.Size.Y * .21f;
             }

@@ -1,36 +1,60 @@
 using Godot;
+using MegaCrit.Sts2.Core.Nodes.Combat;
 
 namespace OppressiveCombatUI.Modules.BossHealthBar;
 
 /// <summary>Move the game's own shield and counter together, including any custom skin.</summary>
-internal sealed class BlockBadge(Control badge)
+internal sealed class BlockBadge(NHealthBar native, Control badge)
 {
     private readonly Node parent = badge.GetParent();
+    private readonly Vector2 initial = badge.Position;
     private Vector2 original = badge.Position;
+    private bool owned;
     private Vector2? placed;
     private readonly Vector2 scale = badge.Scale;
     private Vector2? appliedScale;
 
-    // Run after animation tweens so AnimateInBlock cannot flash at the old location.
-    public void Place(Control view, Rect2 box, bool alive)
+    public bool Valid => GodotObject.IsInstanceValid(badge) && !badge.IsQueuedForDeletion();
+
+    // AnimateInBlock moves toward the saved rest point. The bounds pass can then
+    // reset just X to the initial coordinate while keeping the last top-bar Y.
+    private bool KnownPosition()
     {
-        if (!GodotObject.IsInstanceValid(badge) || !badge.IsInsideTree()) return;
-        if (badge.GetParent() != parent ||
-            (appliedScale is { } last && !badge.Scale.IsEqualApprox(last)))
-            throw new InvalidOperationException("BlockContainer was taken over");
+        var position = badge.Position;
+        if (placed is { } last && position.IsEqualApprox(last)) return true;
+        using var saved = native.Get(NHealthBar.PropertyName._originalBlockPosition);
+        var rest = saved.AsVector2();
+        bool initialX = Math.Abs(position.X - initial.X) <= .1f;
+        if (!initialX && Math.Abs(position.X - rest.X) > .1f) return false;
+        if (Math.Abs(position.Y - rest.Y) > .1f &&
+            !(placed is { } previous && Math.Abs(position.Y - previous.Y) < .1f))
+        {
+            using var animation = native.Get(NHealthBar.PropertyName._blockTween);
+            if (animation.As<Tween>()?.IsRunning() != true) return false;
+        }
+        original = new Vector2(position.X, initialX ? initial.Y : rest.Y);
+        return true;
+    }
+
+    // Run after animation tweens so AnimateInBlock cannot flash at the old location.
+    public bool Place(Control view, Rect2 box, bool alive)
+    {
+        if (!Valid || !badge.IsInsideTree() || badge.GetParent() != parent) return false;
         if (!alive || !badge.Visible || !box.HasArea())
         {
             Restore();
-            return;
+            return false;
         }
-        if (placed is { } previous && !badge.Position.IsEqualApprox(previous) &&
-            badge.Modulate.A >= .999f && Math.Abs(badge.Position.X - original.X) > .1f &&
-            Math.Abs(badge.Position.Y - previous.Y) > .1f)
-            throw new InvalidOperationException("BlockContainer has an external position");
-        if (placed == null && badge.Modulate.A >= .999f) original = badge.Position;
+        if ((!badge.Scale.IsEqualApprox(scale) &&
+             !(appliedScale is { } expected && badge.Scale.IsEqualApprox(expected))) || !KnownPosition())
+        {
+            // Retain the last top coordinates in case the other UI restores a snapshot.
+            Restore();
+            return false;
+        }
         var relative = view.GetGlobalTransformWithCanvas().AffineInverse()
                        * ((CanvasItem)parent).GetGlobalTransformWithCanvas();
-        if (Math.Abs(relative.Determinant()) < .0001f || badge.Size.Y <= 0 || scale.Y == 0) return;
+        if (Math.Abs(relative.Determinant()) < .0001f || badge.Size.Y <= 0 || scale.Y == 0) return false;
         float height = box.Size.Y * .94f;
         var resized = scale * (height / (badge.Size.Y * Math.Abs(scale.Y * relative.Scale.Y)));
         if (!badge.Scale.IsEqualApprox(resized)) badge.Scale = resized;
@@ -40,13 +64,15 @@ internal sealed class BlockBadge(Control badge)
         var pos = relative.AffineInverse() * center - offset;
         if (!badge.Position.IsEqualApprox(pos)) badge.Position = pos;
         placed = pos;
+        owned = true;
+        return true;
     }
 
     public void Restore()
     {
-        if (!GodotObject.IsInstanceValid(badge) || badge.GetParent() != parent) return;
+        if (!owned || !Valid || badge.GetParent() != parent) return;
+        owned = false;
         if (placed is { } pos && badge.Position.IsEqualApprox(pos)) badge.Position = original;
         if (appliedScale is { } previous && badge.Scale.IsEqualApprox(previous)) badge.Scale = scale;
-        placed = appliedScale = null;
     }
 }
