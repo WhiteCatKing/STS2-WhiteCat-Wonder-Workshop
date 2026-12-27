@@ -16,14 +16,12 @@ namespace OppressiveCombatUI.Modules.ChatBubbles;
 // the owner of a local test window. Positions never leave this viewport.
 internal sealed class Messages : IDisposable
 {
-    private const int Capacity = 4096;
-    private static readonly byte[] Header = "OCU.Bubble.1 "u8.ToArray();
-    private static readonly UTF8Encoding Utf8 = new(false, true);
+    private const int Capacity = BubblePacket.Capacity;
     private readonly ulong self;
     private readonly ulong[] members;
     private readonly ulong lobby;
     private readonly Callback<LobbyChatMsg_t>? callback;
-    private readonly Action<ulong, string> receive;
+    private readonly Action<ulong, string, BubbleStyle> receive;
     // Keep named handles open as well as mapped views so the next local
     // process opens the same named object.
     private readonly List<MemoryMappedFile> files = [];
@@ -32,8 +30,7 @@ internal sealed class Messages : IDisposable
     private readonly byte[] buffer = new byte[Capacity];
     private ulong next;
 
-    internal static bool Fits(string text) => text.Length <= Capacity && Utf8.GetByteCount(text) <= Capacity - Header.Length;
-    internal Messages(INetGameService net, ulong[] players, string seed, Action<ulong, string> receive)
+    internal Messages(INetGameService net, ulong[] players, string seed, Action<ulong, string, BubbleStyle> receive)
     {
         self = net.NetId;
         members = players;
@@ -62,7 +59,7 @@ internal sealed class Messages : IDisposable
         };
         if (port <= 0) return;
         string key = port + "/" + seed + "/" + string.Join(",", players.Order());
-        string prefix = @"Local\OCU.Bubbles." + Convert.ToHexString(SHA256.HashData(Utf8.GetBytes(key))) + ".";
+        string prefix = @"Local\OCU.Bubbles.2." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))) + ".";
         try
         {
             foreach (var id in players)
@@ -77,14 +74,11 @@ internal sealed class Messages : IDisposable
         catch { Dispose(); throw; }
     }
 
-    internal bool Send(string text)
+    internal bool Send(string text, BubbleStyle style)
     {
-        var bytes = Utf8.GetBytes(text);
+        var bytes = BubblePacket.Encode(text, style);
         if (lobby != 0)
-        {
-            var data = Header.Concat(bytes).ToArray();
-            return SteamMatchmaking.SendLobbyChatMsg(new CSteamID(lobby), data, data.Length);
-        }
+            return SteamMatchmaking.SendLobbyChatMsg(new CSteamID(lobby), bytes, bytes.Length);
         if (!slots.TryGetValue(self, out var slot)) return false;
         long seq = (slot.ReadInt64(0) & ~1L) + 2;
         slot.Write(0, seq - 1);
@@ -104,8 +98,8 @@ internal sealed class Messages : IDisposable
             int n = SteamMatchmaking.GetLobbyChatEntry(new CSteamID(lobby), (int)e.m_iChatID, out var from,
                 buffer, Capacity, out var kind);
             if (kind != EChatEntryType.k_EChatEntryTypeChatMsg || from.m_SteamID != e.m_ulSteamIDUser ||
-                n <= Header.Length || n > Capacity || !buffer.AsSpan(0, Header.Length).SequenceEqual(Header)) return;
-            receive(from.m_SteamID, Utf8.GetString(buffer, Header.Length, n - Header.Length));
+                n <= 0 || n > Capacity || !BubblePacket.Decode(buffer.AsSpan(0, n), out var text, out var style)) return;
+            receive(from.m_SteamID, text, style);
         }
         catch (Exception ex) { GD.PrintErr("[OppressiveCombatUI] Invalid lobby bubble: " + ex.GetType().Name); }
     }
@@ -126,8 +120,7 @@ internal sealed class Messages : IDisposable
             Thread.MemoryBarrier();
             if (seq != slot.ReadInt64(0)) continue;
             seen[id] = seq;
-            try { receive(id, Utf8.GetString(buffer, 0, count)); }
-            catch (DecoderFallbackException) { }
+            if (BubblePacket.Decode(buffer.AsSpan(0, count), out var text, out var style)) receive(id, text, style);
         }
     }
 

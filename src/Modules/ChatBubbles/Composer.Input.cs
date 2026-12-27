@@ -129,9 +129,18 @@ internal sealed partial class Composer
             menu = 0;
             return;
         }
-        if (action == "language" || action == "method")
+        if (action.StartsWith("shape/") || action.StartsWith("theme/"))
         {
-            int id = action == "language" ? 1 : 2;
+            var current = chat.Style;
+            int index = int.Parse(action.AsSpan(6));
+            chat.SetStyle(action.StartsWith("shape/") ? BubbleStyle.Read(index,current.Theme)
+                : BubbleStyle.Read((int)current.Shape,index));
+            menu = 0;
+            return;
+        }
+        if (action is "language" or "method" or "shape" or "theme")
+        {
+            int id = action switch { "language" => 1, "method" => 2, "shape" => 3, _ => 4 };
             menu = menu == id ? 0 : id;
             menuSlide = 0;
             firstOption = 0;
@@ -176,7 +185,7 @@ internal sealed partial class Composer
             if (mouse.ButtonIndex == MouseButton.Right) { editScrolling = mouse.Pressed; edit.AcceptEvent(); }
             else if (mouse.ButtonIndex == MouseButton.Left)
             {
-                if (mouse.Pressed) { menu = 0; if (code.Length > 0) Commit(); }
+                if (mouse.Pressed) { keyboardDirty = true; menu = 0; if (code.Length > 0) Commit(); }
                 // TextEdit can also request IME on a click after GuiInput.
                 Callable.From(SuppressIme).CallDeferred();
             }
@@ -203,7 +212,7 @@ internal sealed partial class Composer
         edit.AcceptEvent();
         if (key == Key.Escape)
         {
-            if (menu != 0) menu = 0;
+            if (menu != 0) { menu = 0; keyboardDirty = true; }
             else if (history > 0) goal = 0;
             else if (composing) Reset();
             else Toggle();
@@ -268,7 +277,9 @@ internal sealed partial class Composer
                 Toggle();
                 return;
             }
-            if (menu != 0 && action is not ("language" or "method" or "more" or "less") && !action.StartsWith("lang/") && !action.StartsWith("mode/"))
+            if (menu != 0 && action is not ("language" or "method" or "shape" or "theme" or "more" or "less")
+                && !action.StartsWith("lang/") && !action.StartsWith("mode/")
+                && !action.StartsWith("shape/") && !action.StartsWith("theme/"))
             { menu = 0; return; }
             down = action;
             if (down == "mic") mic.Press(Time.GetTicksMsec(), Lang.Id);

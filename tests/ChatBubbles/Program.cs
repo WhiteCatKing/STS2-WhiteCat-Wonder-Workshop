@@ -43,6 +43,31 @@ var screen = new Vector2(1280, 720);
 var layout = new Typeset(s => s.Length * 23, 32);
 var board = new Board(layout, screen, (_, _) => { });
 var center = screen / 2;
+Require(BubbleStyle.Shapes.Length == Enum.GetValues<Silhouette>().Length, "shape labels");
+foreach (var shape in Enum.GetValues<Silhouette>())
+for (byte i = 0; i < BubbleStyle.Themes.Length; i++)
+{
+    var style = new BubbleStyle(shape,i);
+    const string message = "你好！\nOCU.Bubble.2 🌟";
+    var data = BubblePacket.Encode(message,style);
+    Require(BubblePacket.Decode(data,out var received,out var look) && message==received && look==style,"style roundtrip");
+    Require(layout.Options(message,screen,style).First().Style == style,"layout kept style");
+}
+Require(BubblePacket.Decode("OCU.Bubble.1 hello"u8,out var old,out var plain) && old=="hello" && plain==default,"legacy");
+Require(!BubblePacket.Decode("unrelated"u8,out _,out _) && !BubblePacket.Decode("OCU.Bubble.2 x"u8,out _,out _),"reject foreign");
+Require(BubbleStyle.Read(255,-1)==default,"invalid style fallback");
+var capacity = BubblePacket.Capacity - BubblePacket.Encode("",default).Length;
+Require(BubblePacket.Fits(new string('x',capacity)) && !BubblePacket.Fits(new string('x',capacity-1)+"字"),"UTF8 limit");
+var mixed = new Board(layout,screen,(_,_)=>{});
+var cloud = BubbleStyle.Read(4,1);
+var bolt = BubbleStyle.Read(7,2);
+Require(mixed.Offer(1,"甲",center,style:cloud) && mixed.Offer(2,"乙",center,style:bolt),"mixed");
+mixed.Step(.4f);
+Require(mixed.Offer(1,"丙",center,style:bolt) && mixed.Active[0].Art.Style == cloud &&
+    mixed.Active[0].Next?.Style == bolt && mixed.Active[1].Art.Style == bolt,"independent queue");
+mixed.Step(.25f);
+Require(mixed.Active[0].Art.Style == bolt,"apply on next message");
+Console.WriteLine("Bubble style and transport checks passed");
 Require(layout.Options("甲\n乙", screen).First().Lines.Length == 2, "manual breaks");
 Require(layout.Options(new string('中', 33), screen).First().Lines.Length > 1, "wide");
 Require(layout.Options(string.Join("\n", Enumerable.Repeat("字", 15)), screen).First().Lines.Length < 15, "tall");
@@ -96,12 +121,11 @@ void Check()
                 a.Center.X + ar.X <= screen.X + .001f && a.Center.Y + ar.Y <= screen.Y + .001f, "bounds");
         foreach (var b in board.Active.Where(b => b.Author < a.Author && b.Scale > 0 && a.Scale > 0))
         {
-            var br = b.Art.Radius * b.Scale;
             bool apart = false;
             for (int k = 0; k < 128; k++)
             {
                 var n = Vector2.FromAngle(Mathf.Pi * k / 128);
-                if (Math.Abs((a.Center - b.Center).Dot(n)) >= (ar * n).Length() + (br * n).Length())
+                if (Math.Abs((a.Center - b.Center).Dot(n)) >= a.Art.Bounds(a.Scale).Support(n) + b.Art.Bounds(b.Scale).Support(n))
                 { apart = true; break; }
             }
             Require(apart, "overlap");
@@ -175,7 +199,7 @@ for (int i = 0; i < 2000; i++)
 {
     foreach (var b in board.Active) b.Origin = new(355, 95 * b.Author);
     if (i % 31 == 0 && i > 0)
-        board.Offer((ulong)random.Next(1, 5), new string('字', random.Next(1, 45)), center);
+        board.Offer((ulong)random.Next(1, 5), new string('字', random.Next(1, 45)), center, style: BubbleStyle.Read(frames%10,frames%6));
     if (i > 28 && i % 17 == 0)
     {
         board.Grab(board.Active[0], 0);

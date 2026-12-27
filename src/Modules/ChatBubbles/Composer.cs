@@ -15,6 +15,7 @@ internal sealed partial class Composer : IDisposable
     private readonly Microphone mic = new();
     private readonly CanvasLayer layer = new() { Name = "OCU_ChatInput", Layer = 127 };
     private readonly Control icon = new() { Name = "OCU_Chat", Visible = false, Size = new(68, 68), PivotOffset = new(34, 34), MouseDefaultCursorShape = Control.CursorShape.PointingHand };
+    private readonly Control clockGap = new() { Name = "OCU_ClockGap", MouseFilter = Control.MouseFilterEnum.Ignore };
     private readonly Control surface = new() { Name = "Keyboard", Visible = false, MouseFilter = Control.MouseFilterEnum.Stop };
     private readonly Control drawer = new() { Name = "History", MouseFilter = Control.MouseFilterEnum.Stop };
     private readonly TextEdit edit = new()
@@ -95,6 +96,14 @@ internal sealed partial class Composer : IDisposable
         // Only the editor needs an overlay. The launcher must inherit the
         // native HUD's fade, clipping, and stacking below the game transition.
         run.GlobalUi.TopBar.AddChild(icon);
+        // Let the native container lay out the entire clock, including its icon,
+        // when the map opens or the duration changes to hours.
+        var bar = run.GlobalUi.TopBar;
+        if (bar.Timer.GetParent() is HBoxContainer row && bar.Map.GetParent() == row)
+        {
+            row.AddChild(clockGap);
+            row.MoveChild(clockGap, bar.Timer.GetIndex() + 1);
+        }
         run.AddChild(layer);
     }
 
@@ -189,6 +198,13 @@ internal sealed partial class Composer : IDisposable
             localCenter.X = Math.Min(localCenter.X, (toBar * new Vector2(iconLimit, center.Y)).X);
         icon.Position = (localCenter - icon.PivotOffset).Round();
         icon.Visible = map.IsVisibleInTree();
+        if (clockGap.IsInsideTree())
+        {
+            float width = Mathf.Ceil((toBar * center).X - localCenter.X + 8);
+            if (clockGap.CustomMinimumSize.X != width) clockGap.CustomMinimumSize = new(width, 0);
+            bool reserve = icon.Visible && bar.Timer.IsVisibleInTree();
+            if (clockGap.Visible != reserve) clockGap.Visible = reserve;
+        }
         bool blocked = NGame.Instance?.Transition?.InTransition == true;
         icon.MouseFilter = blocked ? Control.MouseFilterEnum.Ignore : Control.MouseFilterEnum.Stop;
         if (blocked) hot = pressed = false;
@@ -220,7 +236,7 @@ internal sealed partial class Composer : IDisposable
             float ease = 1 - MathF.Pow(1 - slide, 3);
             surface.Size = screen;
             surface.Modulate = new Color(1, 1, 1, ease);
-            float width = Math.Min(1120, screen.X * .78f);
+            float width = Math.Min(1120, screen.X * .60f);
             edit.Position = new Vector2((screen.X - width) * .5f, screen.Y * .5f - 136 + 24 * (1 - ease));
             edit.Size = new(width, 132);
             keyboardDirty = true;
@@ -254,6 +270,7 @@ internal sealed partial class Composer : IDisposable
     public void Dispose()
     {
         disposed = true;
+        if (GodotObject.IsInstanceValid(clockGap)) { clockGap.Hide(); clockGap.QueueFree(); }
         mic.Dispose();
         if (GodotObject.IsInstanceValid(run)) run.TreeExiting -= LostFocus;
         if (GodotObject.IsInstanceValid(window))

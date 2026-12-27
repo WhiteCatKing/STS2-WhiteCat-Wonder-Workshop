@@ -72,10 +72,11 @@ internal sealed class Module : IUiModule
         bool attempted = false;
         try
         {
-            if (Messages.Fits(text) && overlay.Show(self, text, () =>
+            var style = chat!.Style;
+            if (BubblePacket.Fits(text) && overlay.Show(self, text, style, () =>
                 {
                     attempted = true;
-                    return RunManager.Instance.NetService.IsConnected && messages.Send(text);
+                    return RunManager.Instance.NetService.IsConnected && messages.Send(text, style);
                 })) { chat?.Record(self, text); return true; }
             overlay.Notify(!attempted);
         }
@@ -83,10 +84,10 @@ internal sealed class Module : IUiModule
         return false;
     }
 
-    private void Receive(ulong author, string text)
+    private void Receive(ulong author, string text, BubbleStyle style)
     {
         if (disable == null || string.IsNullOrWhiteSpace(text)) return;
-        try { chat?.Record(author, text); overlay?.Show(author, text); }
+        try { chat?.Record(author, text); overlay?.Show(author, text, style); }
         catch (Exception e) { Fail(e); }
     }
 

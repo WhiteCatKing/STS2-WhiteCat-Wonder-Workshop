@@ -2,20 +2,25 @@ using Godot;
 
 namespace OppressiveCombatUI.Modules.ChatBubbles;
 
-// Project overlapping ellipses apart. A separating projection proves disjointness
-// for the entire curve, including pairs with different aspect ratios.
+// A conservative box keeps corners of angular shapes apart. Elliptical
+// outlines and inscribed clouds/bursts can still slide diagonally.
+internal readonly record struct Footprint(Vector2 Radius, bool Box)
+{
+    internal float X => Radius.X;
+    internal float Y => Radius.Y;
+    internal float Support(Vector2 axis) => Box ? Radius.Dot(axis.Abs()) : (Radius * axis).Length();
+}
+
 internal static class Packing
 {
     private const float Gap = 3;
     private static readonly Vector2[] Axes = Enumerable.Range(0, 32)
         .Select(i => Vector2.FromAngle(i * Mathf.Pi / 32)).ToArray();
 
-    internal static Vector2 Limit(Vector2 p, Vector2 radius, Vector2 screen) =>
-        p.Clamp(radius, screen - radius);
+    internal static Vector2 Limit(Vector2 p, Footprint radius, Vector2 screen) =>
+        p.Clamp(radius.Radius, screen - radius.Radius);
 
-    private static float Support(Vector2 r, Vector2 n) => (r * n).Length();
-
-    internal static bool Separate(Vector2 delta, Vector2 a, Vector2 b, out Vector2 push)
+    internal static bool Separate(Vector2 delta, Footprint a, Footprint b, out Vector2 push)
     {
         push = default;
         if (Math.Abs(delta.X) >= a.X + b.X + Gap || Math.Abs(delta.Y) >= a.Y + b.Y + Gap) return false;
@@ -23,7 +28,7 @@ internal static class Packing
         foreach (var axis in Axes)
         {
             float d = axis.Dot(delta);
-            float overlap = Support(a, axis) + Support(b, axis) + Gap - Math.Abs(d);
+            float overlap = a.Support(axis) + b.Support(axis) + Gap - Math.Abs(d);
             if (overlap <= 0) return false;
             if (overlap >= best) continue;
             best = overlap;
@@ -32,7 +37,7 @@ internal static class Packing
         return true;
     }
 
-    internal static bool Fit(Vector2[] pos, Vector2[] radii, Vector2 screen, int held = -1, bool compact = true, bool allowCorners = true)
+    internal static bool Fit(Vector2[] pos, Footprint[] radii, Vector2 screen, int held = -1, bool compact = true, bool allowCorners = true)
     {
         for (int i = 0; i < pos.Length; i++)
         {
@@ -55,7 +60,7 @@ internal static class Packing
                 for (int sign = -1; sign <= 1; sign += 2)
                 {
                     var normal = sign * n;
-                    float distance = Gap + .1f + Support(radii[i], n) + Support(radii[held], n);
+                    float distance = Gap + .1f + radii[i].Support(n) + radii[held].Support(n);
                     float d = distance - (pos[i] - pos[held]).Dot(normal);
                     var point = Limit(pos[i] + normal * d, radii[i], screen);
                     float left = distance - (point - pos[held]).Dot(normal);
@@ -111,7 +116,7 @@ internal static class Packing
         return true;
     }
 
-    private static bool Relax(Vector2[] p, Vector2[] r, Vector2 screen, int held)
+    private static bool Relax(Vector2[] p, Footprint[] r, Vector2 screen, int held)
     {
         for (int pass = 0; pass < 36; pass++)
         {

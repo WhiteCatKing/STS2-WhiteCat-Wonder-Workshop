@@ -9,8 +9,6 @@ namespace OppressiveCombatUI.Modules.ChatBubbles;
 internal sealed class Overlay : IDisposable
 {
     internal const int Size = 26;
-    private readonly Vector2[] fill = new Vector2[128], outline = new Vector2[129];
-    private static readonly Vector2[] Unit = Enumerable.Range(0, 128).Select(i => Vector2.FromAngle(Mathf.Tau * i / 128)).ToArray();
     private readonly Font font;
     internal Font Face => font;
     private readonly float line;
@@ -20,25 +18,71 @@ internal sealed class Overlay : IDisposable
     {
         internal readonly TextureButton Hit = hit;
         internal readonly Node2D Body = new() { Name = "Body_" + hit.Name, ZIndex = 1 };
-        internal readonly Polygon2D Tail = new()
+        internal readonly Polygon2D Frame = new() { Name = "Frame_" + hit.Name, Antialiased = true };
+        internal readonly Line2D Stroke = new()
         {
-            Polygon = [Vector2.Zero, new(1, -1), new(1, 1)], Color = Colors.White, Antialiased = true
+            Width = 2, Closed = true, Antialiased = true, JointMode = Line2D.LineJointMode.Round
         };
         internal Lettering? Art;
+        private Vector2[] body = [];
+        private Vector2 tip = Vector2.Inf;
+        private readonly List<Polygon2D> dots = [];
+
+        internal void SetArt(Lettering art)
+        {
+            Art = art;
+            body = BubbleArt.Body(art.Style.Shape,art.Radius);
+            Hit.TextureClickMask = BubbleArt.Mask(body,art.Radius);
+            Frame.Color = art.Style.Colorset.Fill;
+            Stroke.DefaultColor = art.Style.Colorset.Stroke;
+            tip = Vector2.Inf;
+            Body.QueueRedraw();
+        }
+
+        internal void Connect(Vector2 localTip)
+        {
+            if (tip.DistanceSquaredTo(localTip) < .0001f) return;
+            tip = localTip;
+            var outline = BubbleArt.Trace(body,Art!.Radius,Art.Style.Shape,tip);
+            Frame.Polygon = outline.Fill;
+            Stroke.Points = outline.Stroke;
+            for (int i = 0; i < outline.Dots.Length; i++)
+            {
+                if (dots.Count == i)
+                {
+                    var dot = new Polygon2D { Antialiased = true, Polygon = BubbleArt.Body(Silhouette.Oval,Vector2.One) };
+                    dot.AddChild(new Line2D
+                    {
+                        Points = BubbleArt.Body(Silhouette.Oval,Vector2.One * .7f),
+                        Width = .16f, Closed = true, Antialiased = true
+                    });
+                    Frame.AddChild(dot);
+                    dots.Add(dot);
+                }
+                var (point,radius) = outline.Dots[i];
+                dots[i].Visible = radius > .25f;
+                var ring = dots[i].GetChild<Line2D>(0);
+                ring.Visible = radius >= 4;
+                ring.DefaultColor = Stroke.DefaultColor;
+                dots[i].Color = Frame.Color;
+                dots[i].Position = point;
+                dots[i].Scale = Vector2.One * Math.Max(.01f,radius);
+            }
+            for (int i = outline.Dots.Length; i < dots.Count; i++) dots[i].Hide();
+        }
 
         internal void Remove()
         {
             Hit.Hide();
             Body.Hide();
-            Tail.Hide();
+            Frame.Hide();
             Hit.QueueFree();
             Body.QueueFree();
-            Tail.QueueFree();
+            Frame.QueueFree();
         }
     }
     private readonly Dictionary<ulong, View> handles = [];
     private readonly Dictionary<ulong, NMultiplayerPlayerState> rows = [];
-    private readonly Bitmap mask = new();
     private readonly Positions positions;
     private readonly Action<Exception> fail;
     private readonly Typeset typeset;
@@ -75,10 +119,6 @@ internal sealed class Overlay : IDisposable
         screen = run.GetViewport().GetVisibleRect().Size;
         board = NewBoard();
         if (run.HasNode("OCU_ChatBubbles")) throw new InvalidOperationException("Duplicate bubble layer");
-        mask.Create(new Vector2I(160, 160));
-        for (int y = 0; y < 160; y++)
-        for (int x = 0; x < 160; x++)
-            if (new Vector2(x - 79.5f, y - 79.5f).LengthSquared() <= 80 * 80) mask.SetBit(x, y, true);
         layer.AddChild(canvas);
         canvas.Draw += Draw;
         run.AddChild(layer);
@@ -99,7 +139,7 @@ internal sealed class Overlay : IDisposable
         return box.GetGlobalTransformWithCanvas() * new Vector2(box.Size.X, box.Size.Y / 2) + new Vector2(12, 0);
     }
 
-    internal bool Show(ulong id, string text, Func<bool>? publish = null)
+    internal bool Show(ulong id, string text, BubbleStyle style, Func<bool>? publish = null)
     {
         if (!assigned)
         {
@@ -110,7 +150,7 @@ internal sealed class Overlay : IDisposable
         }
         int seat = Array.IndexOf(authors, id);
         if (seat < 0 || string.IsNullOrWhiteSpace(text)) return false;
-        return board.Offer(id, text, positions.Get(id, seat, screen), publish);
+        return board.Offer(id, text, positions.Get(id, seat, screen), publish, style);
     }
 
     internal void Notify(bool tooBig)
@@ -135,7 +175,7 @@ internal sealed class Overlay : IDisposable
             foreach (var b in previous.Active)
             {
                 if (b.Returning && b.Next == null) continue;
-                if (!Show(b.Author, string.Join("\n", (b.Next ?? b.Art).Lines))) continue;
+                if (!Show(b.Author, string.Join("\n", (b.Next ?? b.Art).Lines), (b.Next ?? b.Art).Style)) continue;
                 var restored = board.Active[^1];
                 restored.Resume(b.Next == null ? b.Age : 0);
             }
@@ -166,29 +206,17 @@ internal sealed class Overlay : IDisposable
         foreach (var b in board.Active)
         {
             if (!handles.TryGetValue(b.Author, out var view)) view = AddHandle(b.Author);
-            if (view.Art != b.Art)
-            {
-                view.Art = b.Art;
-                view.Body.QueueRedraw();
-            }
-            // Commit hit area, lettering and connector together. No geometry
-            // rebuild or text shaping while dragging, throwing or swapping ranks.
+            if (view.Art != b.Art) view.SetArt(b.Art);
+            // Update the geometry and the text transform together in FramePreDraw.
+            // Only the outline changes on a throw. Glyphs and the hit mask stay cached.
             var r = b.Art.Radius * b.Scale;
             view.Hit.Visible = b.Scale > .01f;
             view.Hit.Position = b.Center - r;
             view.Hit.Size = 2 * r;
-            view.Body.Visible = b.Scale >= .005f;
-            var delta = b.Center - b.Origin;
-            if (!view.Body.Visible) { view.Tail.Hide(); continue; }
-            view.Body.Transform = new Transform2D(Vector2.Right * b.Scale, Vector2.Down * b.Scale, b.Center);
-            var dir = delta / r;
-            view.Tail.Visible = dir.LengthSquared() > 1;
-            if (view.Tail.Visible)
-            {
-                // Both points of the base chord lie inside the ellipse.
-                var half = dir.Normalized().Orthogonal() * r * .42f;
-                view.Tail.Transform = new Transform2D(delta, half, b.Origin);
-            }
+            view.Frame.Visible = view.Body.Visible = b.Scale >= .005f;
+            if (!view.Body.Visible) continue;
+            view.Frame.Transform = view.Body.Transform = new Transform2D(Vector2.Right * b.Scale, Vector2.Down * b.Scale, b.Center);
+            view.Connect((b.Origin - b.Center) / b.Scale);
         }
     }
 
@@ -196,7 +224,7 @@ internal sealed class Overlay : IDisposable
     {
         var hit = new TextureButton
         {
-            Name = "Bubble_" + author, TextureClickMask = mask, IgnoreTextureSize = true,
+            Name = "Bubble_" + author, IgnoreTextureSize = true,
             StretchMode = TextureButton.StretchModeEnum.Scale, FocusMode = Control.FocusModeEnum.None,
             MouseFilter = Control.MouseFilterEnum.Pass, MouseDefaultCursorShape = Control.CursorShape.Drag
         };
@@ -228,7 +256,8 @@ internal sealed class Overlay : IDisposable
         };
         var view = new View(hit);
         view.Body.Draw += () => DrawBody(view);
-        layer.AddChild(view.Tail);
+        layer.AddChild(view.Frame);
+        view.Frame.AddChild(view.Stroke);
         layer.AddChild(view.Body);
         layer.AddChild(hit);
         handles.Add(author, view);
@@ -240,15 +269,11 @@ internal sealed class Overlay : IDisposable
         try
         {
             if (view.Art is not { } art) return;
-            for (int i = 0; i < Unit.Length; i++) fill[i] = outline[i] = Unit[i] * art.Radius;
-            outline[^1] = outline[0];
-            view.Body.DrawColoredPolygon(fill, Colors.White);
-            view.Body.DrawPolyline(outline, Colors.White, 1, true);
             float y = (font.GetAscent(Size) - font.GetDescent(Size) - (art.Lines.Length - 1) * line) / 2;
             foreach (var s in art.Lines)
             {
                 float x = -font.GetStringSize(s, fontSize: Size).X / 2;
-                view.Body.DrawString(font, new(x, y), s, fontSize: Size, modulate: Colors.Black);
+                view.Body.DrawString(font, new(x, y), s, fontSize: Size, modulate: art.Style.Colorset.Text);
                 y += line;
             }
         }

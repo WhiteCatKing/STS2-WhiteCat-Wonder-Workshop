@@ -22,6 +22,7 @@ internal sealed class Conversation
     private bool saved, ended;
     internal readonly List<string> Lines = [];
     internal Layout Language { get; private set; } = Layout.Get(LocManager.Instance.Language);
+    internal BubbleStyle Style { get; private set; }
     internal string Mode => choices.GetValueOrDefault(Language.Id, Language.Modes[0].Id);
 
     internal Conversation(RunState state, ulong me)
@@ -31,6 +32,9 @@ internal sealed class Conversation
             if (Store.ReadText(Preferences) is string json &&
                 JsonSerializer.Deserialize<Dictionary<string, string>>(json) is { } prefs)
             {
+                int.TryParse(prefs.GetValueOrDefault("bubbleShape"), out int shape);
+                int.TryParse(prefs.GetValueOrDefault("bubbleTheme"), out int theme);
+                Style = BubbleStyle.Read(shape, theme);
                 Language = Layout.Get(prefs.GetValueOrDefault("selected", Language.Id));
                 foreach (var item in Layout.All)
                     if (prefs.TryGetValue(item.Id, out string? mode) && item.Modes.Any(t => t.Id == mode)) choices[item.Id] = mode;
@@ -77,10 +81,18 @@ internal sealed class Conversation
         return saved = Store.WriteText(file!, text.ToString());
     }
 
+    internal void SetStyle(BubbleStyle style)
+    {
+        Style = style;
+        Select(Language);
+    }
+
     internal void Select(Layout language, string? method = null)
     {
         Language = language;
         choices["selected"] = language.Id;
+        choices["bubbleShape"] = ((int)Style.Shape).ToString();
+        choices["bubbleTheme"] = Style.Theme.ToString();
         if (method != null) choices[language.Id] = method;
         try { Store.WriteText(Preferences, JsonSerializer.Serialize(choices)); }
         catch (Exception e) { Warn(e); }

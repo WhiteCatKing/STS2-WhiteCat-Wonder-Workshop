@@ -3,20 +3,23 @@ using System.Globalization;
 
 namespace OppressiveCombatUI.Modules.ChatBubbles;
 
-internal sealed record Lettering(string[] Lines, Vector2 Radius);
+internal sealed record Lettering(string[] Lines, Vector2 Radius, BubbleStyle Style = default)
+{
+    internal Footprint Bounds(float scale = 1) => new(Radius * scale, Style.Box);
+}
 
 internal sealed class Typeset(Func<string, float> measure, float lineHeight)
 {
     // No formatting markup. Use grapheme boundaries so combining marks and
     // joined emoji never end up split between two lines.
-    internal IEnumerable<Lettering> Options(string text, Vector2 screen)
+    internal IEnumerable<Lettering> Options(string text, Vector2 screen, BubbleStyle style = default)
     {
         string[] manual = text.ReplaceLineEndings("\n").Replace('\t', ' ').Split('\n');
         float width = manual.Max(measure);
         float height = manual.Length * lineHeight;
         bool tall = height > width * 5;
         bool wide = width > height * 5;
-        if (!wide && !tall && Shape(manual, screen) is { } preferred) yield return preferred;
+        if (!wide && !tall && Shape(manual, screen, style) is { } preferred) yield return preferred;
 
         bool merge = tall || height * 1.56f + 40 > screen.Y;
         var paragraphs = merge ? new[] { string.Join(" ", manual.Where(s => s.Length > 0)) } : manual;
@@ -66,17 +69,23 @@ internal sealed class Typeset(Func<string, float> measure, float lineHeight)
                 }
                 if (lines.Count > maxLines) break;
             }
-            if (lines.Count > maxLines || Shape(lines.ToArray(), screen) is not { } art) continue;
+            if (lines.Count > maxLines || Shape(lines.ToArray(), screen, style) is not { } art) continue;
             float error = Math.Abs(MathF.Log(lines.Max(measure) / (lineHeight * lines.Count) * .75f));
             if (!variants.TryGetValue(lines.Count, out var old) || error < old.Error) variants[lines.Count] = (art, error);
         }
         foreach (var variant in variants.Values.OrderBy(v => v.Error)) yield return variant.Art;
     }
 
-    private Lettering? Shape(string[] lines, Vector2 screen)
+    private Lettering? Shape(string[] lines, Vector2 screen, BubbleStyle style)
     {
         // Fit the corners of each line inside the ellipse, not just the middle line.
         float h = lines.Length * lineHeight;
+        if (style.Box)
+        {
+            var half = new Vector2(Math.Max(62, lines.Max(measure) * .53f + 26), h * .55f + 24);
+            if (style.Shape is Silhouette.Tilt or Silhouette.Torn or Silhouette.Bolt) half *= new Vector2(1.2f, 1.23f);
+            return half.X * 2 <= screen.X && half.Y * 2 <= screen.Y ? new(lines, half, style) : null;
+        }
         float ry = h * .78f + 20;
         if (ry * 2 > screen.Y) return null;
         float rx = 62;
@@ -85,6 +94,10 @@ internal sealed class Typeset(Func<string, float> measure, float lineHeight)
             float y = Math.Abs((i + .5f) * lineHeight - h * .5f) + lineHeight * .46f;
             rx = Math.Max(rx, (measure(lines[i]) * .56f + 25) / MathF.Sqrt(1 - y * y / (ry * ry)));
         }
-        return rx * 2 <= screen.X ? new(lines, new(rx, ry)) : null;
+        var radius = new Vector2(rx, ry) * (style.Shape switch
+        {
+            Silhouette.Burst => 1.36f, Silhouette.Cloud => 1.18f, _ => 1f
+        });
+        return radius.X * 2 <= screen.X && radius.Y * 2 <= screen.Y ? new(lines, radius, style) : null;
     }
 }

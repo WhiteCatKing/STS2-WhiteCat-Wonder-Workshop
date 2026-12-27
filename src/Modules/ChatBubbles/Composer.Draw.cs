@@ -191,7 +191,8 @@ internal sealed partial class Composer
         Button(new(sx, top + step, side, step - 6), "language", Lang.Name + "  ▴", 19, true, menu == 1);
         Button(new(sx, top + 2 * step, side, step - 6), "method", Lang.Modes.First(t => t.Id == Mode).Name + "  ▴", 19, true, menu == 2);
         Button(new(sx, top + 3 * step, side, step - 6), "mic", "", 20, true, mic.Listening);
-        if (menu == 0) return;
+        StylePicker(tray);
+        if (menu is not (1 or 2)) return;
         var options = menu == 1 ? Layout.All.Select(l => (l.Id, l.Name)).ToArray() : Lang.Modes;
         int visible = Math.Min(6, options.Length - firstOption);
         float py = top + step - (visible + (options.Length > 6 ? 1 : 0)) * 49 - 10 + 42 * (1 - menuSlide);

@@ -64,26 +64,27 @@ internal sealed partial class Board(Typeset font, Vector2 screen, Action<ulong, 
     private readonly Dictionary<Balloon, Vector2> starts = [];
     private float settling = 1;
     // Drag, physics and layout run sequentially on the UI thread.
-    private Vector2[] points = [], radiiBuffer = [];
+    private Vector2[] points = [];
+    private Footprint[] radiiBuffer = [];
     private void EnsureBuffers()
     {
         if (points.Length == Active.Count) return;
         points = new Vector2[Active.Count];
-        radiiBuffer = new Vector2[Active.Count];
+        radiiBuffer = new Footprint[Active.Count];
     }
 
-    internal bool Offer(ulong author, string text, Vector2 target, Func<bool>? publish = null)
+    internal bool Offer(ulong author, string text, Vector2 target, Func<bool>? publish = null, BubbleStyle style = default)
     {
         var current = Active.Find(b => b.Author == author);
         var pos = Active.Select(b => b.Target).ToList();
         int index = current == null ? Active.Count : Active.IndexOf(current);
         if (current == null) pos.Add(target);
         int held = Held == null ? -1 : Active.IndexOf(Held);
-        var radii = Active.Select(b => (b.Next ?? b.Art).Radius).ToList();
+        var radii = Active.Select(b => (b.Next ?? b.Art).Bounds()).ToList();
         if (current == null) radii.Add(default);
-        foreach (var option in font.Options(text, screen))
+        foreach (var option in font.Options(text, screen, style))
         {
-            radii[index] = option.Radius;
+            radii[index] = option.Bounds();
             var trial = pos.ToArray();
             if (!Packing.Fit(trial, radii.ToArray(), screen, held)) continue;
             if (publish != null && !publish()) return false;
@@ -134,7 +135,7 @@ internal sealed partial class Board(Typeset font, Vector2 screen, Action<ulong, 
         {
             var b = Active[i];
             trial[i] = b.Target;
-            sizes[i] = (b.Next ?? b.Art).Radius;
+            sizes[i] = (b.Next ?? b.Art).Bounds();
         }
         // Sweep the pointer path in short steps so even low frame rates cannot
         // tunnel through a neighbour. The held bubble never shares the impulse.
@@ -173,7 +174,7 @@ internal sealed partial class Board(Typeset font, Vector2 screen, Action<ulong, 
             var b = Active[i];
             var to = settling < 1 && !b.Moving ? starts[b].Lerp(b.Target, settling * settling * (3 - 2 * settling)) : b.Target;
             p[i] = b == Held || (b.Positioned && !b.Returning) ? b.Target : b.Origin.Lerp(to, b.Scale);
-            r[i] = b.Art.Radius * b.Scale;
+            r[i] = b.Art.Bounds(b.Scale);
         }
         int held = Held == null ? -1 : Active.IndexOf(Held);
         if (!Packing.Fit(p, r, screen, held, false))
@@ -189,6 +190,7 @@ internal sealed partial class Board(Typeset font, Vector2 screen, Action<ulong, 
                 {
                     if (b.Next == null) continue;
                     var ratio = b.Next.Radius / b.Art.Radius;
+                    if (b.Art.Style.Box && !b.Next.Style.Box) ratio *= .7071f;
                     b.Scale = Math.Min(b.Scale, Math.Min(ratio.X, ratio.Y));
                 }
                 for (int i = 0; i < p.Length; i++) p[i] = Active[i].Target;

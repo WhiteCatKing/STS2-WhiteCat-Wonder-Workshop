@@ -101,7 +101,7 @@ internal sealed partial class Board
         float dt = duration / steps;
         var pos = points;
         var radii = radiiBuffer;
-        for (int i = 0; i < Active.Count; i++) radii[i] = (Active[i].Next ?? Active[i].Art).Radius;
+        for (int i = 0; i < Active.Count; i++) radii[i] = (Active[i].Next ?? Active[i].Art).Bounds();
         int held = Held == null ? -1 : Active.IndexOf(Held);
         for (int k = 0; k < steps; k++)
         {
