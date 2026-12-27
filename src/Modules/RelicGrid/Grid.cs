@@ -109,24 +109,48 @@ internal sealed class Grid
         return false;
     }
 
-    private HashSet<ulong> Flood(ulong seed, ulong? excluded = null)
+    private Dictionary<Vector2I,ulong> Lookup() => Cells.ToDictionary(pair => pair.Value, pair => pair.Key);
+
+    private HashSet<ulong> Flood(ulong seed, Dictionary<Vector2I,ulong>? lookup = null)
     {
-        var lookup = Cells.ToDictionary(pair => pair.Value, pair => pair.Key);
+        lookup ??= Lookup();
         HashSet<ulong> reached = [seed];
         Queue<ulong> pending = new();
         pending.Enqueue(seed);
         while (pending.TryDequeue(out var id))
             foreach (var delta in Directions)
-                if (lookup.TryGetValue(Cells[id]+delta,out var next) && next != excluded && reached.Add(next))
+                if (lookup.TryGetValue(Cells[id]+delta,out var next) && reached.Add(next))
                     pending.Enqueue(next);
         return reached;
     }
 
-    public HashSet<ulong> Lift(ulong id)
+    public HashSet<ulong> Lift(ulong id, IReadOnlySet<ulong>? selected = null)
     {
         var carried = Cells.Keys.ToHashSet();
-        if (id != 0) carried.ExceptWith(Flood(0,id));
+        if (id == 0) return carried;
+
+        // Remove all picked cells at once. Two bridges can each provide a
+        // route around the other until both are lifted.
+        var remaining = Lookup();
+        if (selected?.Contains(id) == true)
+        {
+            foreach (var key in selected) remaining.Remove(Cells[key]);
+        }
+        else remaining.Remove(Cells[id]);
+        carried.ExceptWith(Flood(0,remaining));
         return carried;
+    }
+
+    private IEnumerable<Vector2I[]> Components(HashSet<ulong> group)
+    {
+        var remaining = group.ToDictionary(id => Cells[id]);
+        foreach (var id in group)
+        {
+            if (!remaining.ContainsKey(Cells[id])) continue;
+            var component = Flood(id,remaining).Select(key => Cells[key]).ToArray();
+            foreach (var cell in component) remaining.Remove(cell);
+            yield return component;
+        }
     }
 
     public (Vector2 Min, Vector2 Max) Motion(IEnumerable<ulong> group)
@@ -142,11 +166,12 @@ internal sealed class Grid
         return (-min, Screen - max - Vector2.One * Step);
     }
 
-    // Enumerate legal rigid translations only once per pickup. Any edge of the
-    // carried component may connect. The pickup point itself need not touch.
+    // Enumerate legal rigid translations only once per pickup. Every separate
+    // component must touch the stationary network. Their relative gaps cannot change.
     public List<Vector2I> Targets(HashSet<ulong> group)
     {
         var fixedCells = Cells.Where(e => !group.Contains(e.Key)).Select(e => e.Value).ToHashSet();
+        var parts = Components(group).OrderBy(part => part.Length).ToArray();
         var (lo,hi) = Limits();
         var a = new Vector2I(int.MaxValue,int.MaxValue);
         var b = new Vector2I(int.MinValue,int.MinValue);
@@ -156,16 +181,24 @@ internal sealed class Grid
         for (int x=lo.X-a.X; x<=hi.X-b.X; x++)
         {
             Vector2I shift = new(x,y);
-            bool connected = false;
-            foreach (var id in group)
-            {
-                var cell = Cells[id]+shift;
-                if (fixedCells.Contains(cell)) { connected=false; break; }
-                if (!connected) connected = Touches(fixedCells,cell);
-            }
-            if (connected) result.Add(shift);
+            if (Fits(shift)) result.Add(shift);
         }
         return result;
+
+        bool Fits(Vector2I shift)
+        {
+            foreach (var part in parts)
+            {
+                bool connected = false;
+                foreach (var cell in part)
+                {
+                    if (fixedCells.Contains(cell + shift)) return false;
+                    if (!connected) connected = Touches(fixedCells,cell + shift);
+                }
+                if (!connected) return false;
+            }
+            return true;
+        }
     }
 
     public Vector2I Nearest(List<Vector2I> candidates, Vector2 displacement)

@@ -2,6 +2,7 @@ using Godot;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.Relics;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 namespace OppressiveCombatUI.Modules.RelicGrid;
 
@@ -15,6 +16,13 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
     private readonly Control bag = new() { Name = "OcuRelicBag", MouseFilter = Control.MouseFilterEnum.Stop,
         MouseDefaultCursorShape = Control.CursorShape.Drag, Size = Vector2.One * Grid.NormalSize,
         PivotOffset = Vector2.One * (Grid.NormalSize / 2) };
+    private const float DragThresholdSquared = 25;
+    private readonly HashSet<ulong> selected = [], preview = [];
+    private readonly Panel marquee = new() { Name = "OcuRelicSelection", Visible = false,
+        MouseFilter = Control.MouseFilterEnum.Ignore };
+    private readonly Window window = inventory.GetWindow();
+    private bool boxing, clearPending;
+    private Tile? boxSource;
     private Tile? pressed;
     private HashSet<ulong>? moving;
     private List<Vector2I>? targets;
@@ -40,6 +48,14 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
         title.AddThemeColorOverride("font_outline_color",new Color("071522"));
         bag.AddChild(title);
         tiles.Add(0,new Tile(bag,Input,fail));
+        var style = new StyleBoxFlat { BgColor = new Color(1,.78f,.28f,.14f),
+            BorderColor = new Color(1,.87f,.51f,.96f) };
+        style.SetBorderWidthAll(1);
+        marquee.AddThemeStyleboxOverride("panel",style);
+        parent.AddChild(marquee);
+        parent.MoveChild(marquee,bag.GetIndex()+1);
+        window.WindowInput += Observe;
+        window.FocusExited += ResetInput;
         inventory.RelicsChanged += Changed;
         inventory.SortChildren += Sorted;
         inventory.ItemRectChanged += StripMoved;
@@ -81,6 +97,7 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
         var live = holders.Select(h => h.GetInstanceId()).ToHashSet();
         foreach (var id in tiles.Keys.Where(id => id != 0 && !live.Contains(id)).ToArray())
         {
+            selected.Remove(id);
             tiles[id].Dispose();
             tiles.Remove(id);
             grid.Remove(id);
@@ -109,7 +126,15 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
             history?.Remember(grid,identities,folded);
     }
 
-    public void Tick() => Layout(Math.Min(.05f,(float)inventory.GetProcessDeltaTime()));
+    public void Tick()
+    {
+        if (clearPending)
+        {
+            selected.Clear();
+            clearPending = false;
+        }
+        Layout(Math.Min(.05f,(float)inventory.GetProcessDeltaTime()));
+    }
 
     private void Layout(float dt)
     {
@@ -127,7 +152,7 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
         // the bag's visibility. Expanded holders already compensate for that offset.
         stripY = inventory.Position.Y;
         bool now = bag.IsVisibleInTree();
-        if (now != visible || pressed != null && !inventory.GetWindow().HasFocus()) Cancel();
+        if (now != visible) ResetInput();
         visible = now;
         foreach (var tile in tiles.Values) tile.CheckLayout(inventory,sorted);
         open = Mathf.MoveToward(open, folded ? 0 : 1, dt * 3.6f);
@@ -144,18 +169,117 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
             var position = (id == 0 ? grid.Origin - bag.GetParent<Control>().GlobalPosition : basePosition)
                 + cell * (grid.Step * ease) + (carried ? offset : Vector2.Zero);
             tile.Place(position,grid.Step,visible ? ease : 0, visible && (id == 0 || open == 1),
-                       carried && pressed != null,dt);
+                       carried && pressed != null,selected.Contains(id) || preview.Contains(id),dt);
         }
         sorted = false;
+    }
+
+    // Window observation never consumes an event. Let the original holder's
+    // GuiInput claim a left press before clearing selection on the next tick.
+    private void Observe(InputEvent e)
+    {
+        if (disposed || !visible || dirty || open < 1 || pressed != null) return;
+        try
+        {
+            if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
+            {
+                clearPending = selected.Count > 0;
+                EndBox();
+            }
+            if (e is not InputEventMouse mouse) return;
+            if (boxing && boxSource == null)
+            {
+                UpdateBox(mouse,window.GetFinalTransform().AffineInverse() * mouse.Position);
+                return;
+            }
+            // Start in an empty margin or hole only if no other control owns it.
+            if (boxing || e is not InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true }) return;
+            var hit = window.GuiGetHoveredControl();
+            if (hit != null && hit != inventory && hit != NCombatRoom.Instance?.BackCombatVfxContainer) return;
+            // Window events use window pixels. GuiInput uses logical viewport coordinates.
+            var point = window.GetFinalTransform().AffineInverse() * mouse.Position;
+            foreach (var item in tiles.Values)
+                if (item.Node.GetGlobalRect().Grow(grid.Step * .5f).HasPoint(point))
+                {
+                    BeginBox(null,point);
+                    break;
+                }
+        }
+        catch (Exception ex) { fail(ex); }
+    }
+
+    private void BeginBox(Tile? tile, Vector2 point)
+    {
+        boxing = true;
+        boxSource = tile;
+        down = point;
+    }
+
+    private void UpdateBox(InputEventMouse mouse, Vector2 point)
+    {
+        bool release = mouse is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: false };
+        if (!release && mouse is not InputEventMouseMotion) return;
+        if (marquee.Visible || down.DistanceSquaredTo(point) >= DragThresholdSquared)
+        {
+            if (!marquee.Visible && boxSource is { Id: not 0 }) NHoverTipSet.Remove(boxSource.Node);
+            var rect = new Rect2(down,point - down).Abs();
+            rect.Size = rect.Size.Max(Vector2.One);
+            marquee.GlobalPosition = rect.Position;
+            marquee.Size = rect.Size;
+            marquee.Visible = true;
+            preview.Clear();
+            foreach (var (id,item) in tiles)
+                if (id != 0 && rect.Intersects(item.Node.GetGlobalRect())) preview.Add(id);
+        }
+        if (!release) return;
+        if (marquee.Visible) selected.UnionWith(preview);
+        else if (boxSource is { Id: not 0 } source && !selected.Remove(source.Id))
+            selected.Add(source.Id);
+        EndBox();
+    }
+
+    private void EndBox()
+    {
+        boxing = false;
+        boxSource = null;
+        preview.Clear();
+        marquee.Visible = false;
+    }
+
+    private void ResetInput()
+    {
+        if (disposed) return;
+        try
+        {
+            Cancel();
+            selected.Clear();
+            clearPending = false;
+        }
+        catch (Exception ex) { fail(ex); }
     }
 
     private void Input(Tile tile, InputEvent e)
     {
         if (disposed || !visible || dirty) return;
+        if (open == 1 && pressed == null && e is InputEventMouseButton { ButtonIndex: MouseButton.Right, Pressed: true } right)
+        {
+            BeginBox(tile,right.GlobalPosition);
+            tile.Node.AcceptEvent();
+            return;
+        }
+        if (boxing && tile == boxSource && e is InputEventMouse drag &&
+            (drag is InputEventMouseMotion or InputEventMouseButton { ButtonIndex: MouseButton.Right }))
+        {
+            UpdateBox(drag,drag.GlobalPosition);
+            tile.Node.AcceptEvent();
+            return;
+        }
         if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } button)
         {
             if (pressed != null || tile.Id != 0 && open < 1) return;
             Cancel();
+            clearPending = false;
+            if (!selected.Contains(tile.Id)) selected.Clear();
             pressed = tile;
             down = button.GlobalPosition;
             tile.Flash();
@@ -166,9 +290,9 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
         bool released = e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: false };
         if (e is not InputEventMouseMotion && !released) return;
         var displacement = mouse.GlobalPosition - down;
-        if (moving == null && displacement.LengthSquared() >= 25)
+        if (moving == null && displacement.LengthSquared() >= DragThresholdSquared)
         {
-            moving = grid.Lift(tile.Id);
+            moving = grid.Lift(tile.Id,selected);
             limits = grid.Motion(moving);
             if (tile.Id != 0)
             {
@@ -217,6 +341,7 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
 
     private void Cancel()
     {
+        EndBox();
         if (targets != null) inventory.QueueRedraw();
         pressed = null;
         moving = null;
@@ -245,6 +370,12 @@ internal sealed class GridView(NRelicInventory inventory, Action<Exception> fail
     {
         if (disposed) return;
         disposed = true;
+        if (GodotObject.IsInstanceValid(window))
+        {
+            window.WindowInput -= Observe;
+            window.FocusExited -= ResetInput;
+        }
+        if (GodotObject.IsInstanceValid(marquee)) marquee.QueueFree();
         var live = GodotObject.IsInstanceValid(inventory);
         if (live)
         {

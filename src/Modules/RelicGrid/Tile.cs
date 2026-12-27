@@ -17,7 +17,7 @@ internal sealed class Tile : IDisposable
     private readonly Control.FocusBehaviorRecursiveEnum focus;
     private Vector2 lastScale;
     private Color lastTint;
-    private bool blocked, hover, selected;
+    private bool blocked, hover, held, marked;
     private float pulse;
     private Vector2 lastPosition, nativePosition;
     private readonly Node? parent;
@@ -76,7 +76,7 @@ internal sealed class Tile : IDisposable
         nativePosition = p;
     }
 
-    public void Place(Vector2 position, float size, float openness, bool active, bool held, float dt)
+    public void Place(Vector2 position, float size, float openness, bool active, bool dragging, bool chosen, float dt)
     {
         var pos = position + Vector2.One * ((size - Grid.NormalSize) / 2);
         if (Node.Position.DistanceSquaredTo(pos) >= .000001f) Node.Position = pos;
@@ -99,9 +99,10 @@ internal sealed class Tile : IDisposable
             Node.MouseBehaviorRecursive = blocked ? Control.MouseBehaviorRecursiveEnum.Disabled : mouse;
             Node.FocusBehaviorRecursive = blocked ? Control.FocusBehaviorRecursiveEnum.Disabled : focus;
         }
-        if (held != selected || pulse > 0)
+        if (held != dragging || marked != chosen || pulse > 0)
         {
-            selected = held;
+            held = dragging;
+            marked = chosen;
             pulse = Math.Max(0,pulse - dt * 3.6f);
             frame.QueueRedraw();
         }
@@ -112,7 +113,7 @@ internal sealed class Tile : IDisposable
         try
         {
             var r = new Rect2(Vector2.Zero,frame.Size);
-            float lit = selected ? 1 : Math.Max(hover ? .55f : 0, pulse);
+            float lit = held ? 1 : Math.Max(hover ? .55f : 0, pulse);
             frame.DrawRect(r,new Color(.035f,.074f,.105f, Id == 0 ? .89f : .56f));
             if (lit > 0)
             {
@@ -121,6 +122,11 @@ internal sealed class Tile : IDisposable
             }
             var silver = new Color(.75f,.81f,.87f,.86f).Lerp(Colors.White,lit);
             frame.DrawRect(r.Grow(-.5f),silver,false,1);
+            if (marked)
+            {
+                frame.DrawRect(r.Grow(-2),new Color(1,.70f,.15f,.19f));
+                frame.DrawRect(r.Grow(-2),new Color(1,.83f,.38f),false,3);
+            }
             if (pulse > 0)
             {
                 var sweep = r.Grow(-1 - 11 * (1 - pulse));

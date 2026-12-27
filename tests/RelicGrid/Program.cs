@@ -70,6 +70,39 @@ fork.Remove(1);
 Verify(fork);
 Check(fork.Cells[4]-fork.Cells[3] == new Vector2I(1,1), "preserve island shape");
 
+// Either bridge keeps the branch connected alone, but removing both cuts it off.
+var bridges = new Grid();
+bridges.Resize(new(960,540),6);
+bridges.MoveBag(new Vector2(340,204) - bridges.Origin);
+bridges.Cells[1] = new(1,1);
+bridges.Cells[2] = new(1,-1);
+bridges.Cells[3] = new(2,0);
+bridges.Cells[4] = new(3,0);
+bridges.Cells[5] = new(-1,0);
+HashSet<ulong> picked = [1,2];
+Check(bridges.Lift(1).SetEquals([1]) && bridges.Lift(2).SetEquals([2]), "independent bridges");
+Check(bridges.Lift(1,picked).SetEquals([1,2,3,4]) && bridges.Lift(2,picked).SetEquals([1,2,3,4]), "joint cut");
+Check(bridges.Lift(5,picked).SetEquals([5]), "outside selection");
+Check(bridges.Lift(0,picked).Count == 6 && picked.SetEquals([1,2]), "bag or automatic followers changed selection");
+
+// The outer pair can move up together. Moving right would reconnect just the left part.
+var separate = new Grid();
+separate.Resize(new(960,540),4);
+separate.MoveBag(new Vector2(340,204) - separate.Origin);
+separate.Cells[1] = Vector2I.Left;
+separate.Cells[2] = new(2,0);
+separate.Cells[3] = Vector2I.Right;
+var pair = separate.Lift(2,picked);
+var shifts = separate.Targets(pair);
+Check(pair.SetEquals(picked) && shifts.Contains(Vector2I.Up) && shifts.Contains(Vector2I.Zero)
+    && !shifts.Contains(new Vector2I(1,1)), "each island must reconnect");
+foreach (var shift in shifts)
+{
+    separate.Translate(pair,shift);
+    Verify(separate);
+    separate.Translate(pair,-shift);
+}
+
 // Filling a viewport after moving flush against its bottom-right corner.
 var wall = new Grid();
 wall.Resize(new(1920,1080),1);
@@ -98,7 +131,8 @@ for (var i=0; i<1600; ++i)
     else if (i%4 == 0 && id != 0) grid.Remove(id);
     else
     {
-        var set = grid.Lift(i%7==0 ? 0 : id);
+        var selection = i%3 == 0 ? grid.Cells.Keys.Where(k => k != 0 && (k == id || rng.Next(4) == 0)).ToHashSet() : null;
+        var set = grid.Lift(i%7==0 ? 0 : id,selection);
         var (min,max) = grid.Motion(set);
         var offset = new Vector2(rng.Next(-1800,1800),rng.Next(-1200,1200)).Clamp(min,max);
         if (set.Contains(0)) grid.MoveBag(offset);
@@ -114,7 +148,7 @@ for (var i=0; i<1600; ++i)
     }
     Verify(grid);
 }
-Console.WriteLine("Passed layout, connectivity, region order, nearest snap and 1600 operations.");
+Console.WriteLine("Passed joint cuts, multi-selection, layout, connectivity, region order, nearest snap and 1600 operations.");
 
 
 // Recreate the journal and every node on each load, as happens after SL.

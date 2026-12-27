@@ -9,7 +9,7 @@
 | EncounterIntro | Boss、精英与盛碗虫（石）的多语言白字替换开场提示，保留底影与冲击声 | [说明](EncounterIntro/README.md) · [入口](EncounterIntro/Module.cs) | v0.18.1 |
 | BossHealthBar | Boss 和精英分段血条、按血量分色、死亡淡出、原位复活与流动金框 | [说明](BossHealthBar/README.md) · [入口](BossHealthBar/Module.cs) | v0.17.8 |
 | MonsterHitSound | 敌方伤害跳字音效 | [说明](MonsterHitSound/README.md) · [入口](MonsterHitSound/Module.cs) | v0.8.0 |
-| RelicGrid | 本机遗物整理、分支拖动、吸附和收放 | [说明](RelicGrid/README.md) · [入口](RelicGrid/Module.cs) | v0.17.5 |
+| RelicGrid | 本机遗物点选、框选、整组拖动、分支跟随、吸附和收放 | [说明](RelicGrid/README.md) · [入口](RelicGrid/Module.cs) | v0.26.0 |
 | MapUI | 地图右手羽笔与常转齿轮、左手橡皮、跟随工具栏和快捷键 0.2 秒换手、可逆动画与出窗沿边跟随 | [说明](MapUI/README.md) · [入口](MapUI/Module.cs) | v0.17.6 |
 | MapRotation | 地图横竖切换、视距标尺、拖动回弹和本机偏好 | [说明](MapRotation/README.md) · [入口](MapRotation/Module.cs) | v0.13.0 |
 | StarBrush | 屏幕星空、实心圆头、短拖尾，Steam 与本机双开按作者切换外观 | [说明](StarBrush/README.md) · [入口](StarBrush/Module.cs) | v0.18.4 |
