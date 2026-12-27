@@ -32,7 +32,7 @@ internal static class Packing
         return true;
     }
 
-    internal static bool Fit(Vector2[] pos, Vector2[] radii, Vector2 screen, int held = -1, bool compact = true)
+    internal static bool Fit(Vector2[] pos, Vector2[] radii, Vector2 screen, int held = -1, bool compact = true, bool allowCorners = true)
     {
         for (int i = 0; i < pos.Length; i++)
         {
@@ -76,6 +76,7 @@ internal static class Packing
             if (Relax(pos, radii, screen, held)) return true;
         }
 
+        if (!allowCorners) return false;
         // A wall can absorb the entire impulse, especially if the moving bubble
         // traps another one. Try alternative corner assignments before reflowing.
         var seed = (Vector2[])pos.Clone();

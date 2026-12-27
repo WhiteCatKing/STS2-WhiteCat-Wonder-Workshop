@@ -41,7 +41,11 @@ internal sealed partial class Composer : IDisposable
     private readonly List<Target> targets = [];
     private string down = "";
     private ulong repeatAt;
-    private bool disposed;
+    private bool disposed, keyboardDirty = true, historyDirty = true;
+    private string hoverKey = "";
+    private Vector2 lastScreen;
+    private (bool, bool, bool) lastMic;
+    private int historyCount = -1;
     private Node? notifications;
     private ulong nextNotificationCheck;
     private float iconLimit = float.PositiveInfinity;
@@ -56,14 +60,14 @@ internal sealed partial class Composer : IDisposable
         surface.AddChild(drawer);
         edit.AddThemeFontOverride("font", font);
         edit.AddThemeFontSizeOverride("font_size", Overlay.Size);
-        edit.AddThemeConstantOverride("outline_size", 7);
-        edit.AddThemeColorOverride("font_outline_color", Colors.White);
-        edit.AddThemeColorOverride("font_color", Colors.Black);
+        edit.AddThemeConstantOverride("outline_size", 0);
+        edit.AddThemeColorOverride("font_color", Muted);
+        edit.AddThemeColorOverride("font_selected_color", Ivory);
         edit.AddThemeColorOverride("caret_color", new Color("9afbed"));
         edit.AddThemeColorOverride("selection_color", new Color("589992"));
         foreach (var state in new[] { "normal", "focus", "read_only" }) edit.AddThemeStyleboxOverride(state, new StyleBoxEmpty());
         icon.Draw += () => Guard(DrawIcon);
-        icon.MouseEntered += () => hot = true;
+        icon.MouseEntered += () => { hot = true; if (DictionaryMode) Prepare(); };
         icon.MouseExited += () => hot = false;
         icon.GuiInput += e => Guard(() =>
         {
@@ -81,9 +85,14 @@ internal sealed partial class Composer : IDisposable
         surface.GuiInput += e => Guard(() => Pointer(e));
         drawer.GuiInput += e => Guard(() => HistoryPointer(e));
         edit.GuiInput += e => Guard(() => Editor(e));
+        edit.TextChanged += () => keyboardDirty = true;
+        edit.Draw += SuppressIme;
+        edit.FocusEntered += SuppressIme;
+        surface.MouseExited += () => { cursor = new(-1, -1); hoverKey = ""; keyboardDirty = true; };
         parent.TreeExiting += LostFocus;
         window = parent.GetWindow();
         window.FocusExited += LostFocus;
+        window.FocusEntered += SuppressIme;
         run.AddChild(layer);
     }
 
@@ -94,6 +103,7 @@ internal sealed partial class Composer : IDisposable
     }
     private void LostFocus()
     {
+        keyboardDirty = true;
         pressed = editScrolling = false;
         down = "";
         grip = 0;
@@ -102,6 +112,7 @@ internal sealed partial class Composer : IDisposable
     private void Toggle()
     {
         SfxCmd.Play("event:/sfx/ui/clicks/ui_click");
+        keyboardDirty = historyDirty = true;
         open = !open;
         menu = 0;
         goal = 0;
@@ -122,8 +133,15 @@ internal sealed partial class Composer : IDisposable
     private void FocusEditor()
     {
         edit.GrabFocus();
-        // The in-game layout composes physical key positions. Do not start a
-        // second, OS-level composition while this editor has keyboard focus.
+        SuppressIme();
+    }
+
+    // A focused Godot TextEdit reactivates IME during its native draw.
+    // Its draw signal runs afterwards, before the next physical key arrives.
+    private void SuppressIme()
+    {
+        if (disposed || !open || !edit.HasFocus()) return;
+        if (edit.HasImeText()) edit.CancelIme();
         DisplayServer.WindowSetImeActive(false, window.GetWindowId());
     }
     private void Prepare()
@@ -168,6 +186,7 @@ internal sealed partial class Composer : IDisposable
         if (open && surface.GetViewport().GuiGetFocusOwner() is { } focus && focus != edit && !surface.IsAncestorOf(focus))
             Toggle();
         if (!icon.Visible && open) Toggle();
+        float oldSlide = slide, oldMenu = menuSlide, oldHistory = history;
         slide = Mathf.MoveToward(slide, open ? 1 : 0, dt * 5);
         if (slide == 0) { surface.Visible = false; return; }
         if (open && !edit.HasFocus() && run.GetViewport().GuiGetFocusOwner() == null) FocusEditor();
@@ -179,18 +198,43 @@ internal sealed partial class Composer : IDisposable
             SetWords(completed.IsCompletedSuccessfully ? completed.Result : []);
         }
         if (down == "back" && now >= repeatAt) { Back(); repeatAt = now + 55; }
-        float ease = 1 - MathF.Pow(1 - slide, 3);
-        surface.Size = screen;
-        surface.Modulate = new Color(1, 1, 1, ease);
-        float width = Math.Min(1120, screen.X * .78f);
-        edit.Position = new Vector2((screen.X - width) * .5f, screen.Y * .5f - 136 + 24 * (1 - ease));
-        edit.Size = new(width, 132);
+        var micState = (mic.Listening, mic.Busy, mic.Error);
+        if (lastMic != micState) { lastMic = micState; keyboardDirty = true; }
+        bool resized = lastScreen != screen;
+        if (resized || slide != oldSlide)
+        {
+            float ease = 1 - MathF.Pow(1 - slide, 3);
+            surface.Size = screen;
+            surface.Modulate = new Color(1, 1, 1, ease);
+            float width = Math.Min(1120, screen.X * .78f);
+            edit.Position = new Vector2((screen.X - width) * .5f, screen.Y * .5f - 136 + 24 * (1 - ease));
+            edit.Size = new(width, 132);
+            keyboardDirty = true;
+        }
         menuSlide = Mathf.MoveToward(menuSlide, menu == 0 ? 0 : 1, dt * 7);
         if (grip == 0) history = Mathf.MoveToward(history, goal, dt * 3);
-        drawer.Size = new(history * screen.X + 42, screen.Y);
-        drawer.Position = new(screen.X - drawer.Size.X, 0);
-        drawer.QueueRedraw();
-        surface.QueueRedraw();
+        // Keep the sheet at half width. Only move it through the viewport edge.
+        if (resized)
+        {
+            drawer.Size = new(screen.X * .5f + 42, screen.Y);
+            lastScreen = screen;
+            historyDirty = true;
+        }
+        var drawerAt = new Vector2(Mathf.Round(screen.X * (1 - history)) - 42, 0);
+        if (drawer.Position != drawerAt) drawer.Position = drawerAt;
+        if ((oldHistory == 0) != (history == 0) || historyCount != chat.Lines.Count)
+            historyDirty = true;
+        if (historyDirty)
+        {
+            historyCount = chat.Lines.Count;
+            historyDirty = false;
+            drawer.QueueRedraw();
+        }
+        if (keyboardDirty || menuSlide != oldMenu)
+        {
+            keyboardDirty = false;
+            surface.QueueRedraw();
+        }
     }
 
     public void Dispose()
@@ -198,7 +242,11 @@ internal sealed partial class Composer : IDisposable
         disposed = true;
         mic.Dispose();
         if (GodotObject.IsInstanceValid(run)) run.TreeExiting -= LostFocus;
-        if (GodotObject.IsInstanceValid(window)) window.FocusExited -= LostFocus;
+        if (GodotObject.IsInstanceValid(window))
+        {
+            window.FocusExited -= LostFocus;
+            window.FocusEntered -= SuppressIme;
+        }
         if (GodotObject.IsInstanceValid(layer)) { layer.Visible = false; layer.QueueFree(); }
         foreach (var box in styles.Values) box.Dispose();
     }

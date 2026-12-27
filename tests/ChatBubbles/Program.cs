@@ -11,7 +11,11 @@ Require(pin.Find("nihao",true)[0]=="你好", "pinyin");
 Require(pin.Find("woye",true)[0]=="我也", "phrase");
 Require(pin.Find("nihaowoye",true).Contains("你好我也"), "segmentation");
 Require(pin.Find("shi",true).Length>12,"pagination");
-Require((await Lexicon.For("nine")).Find("54388",true).Contains("截图"),"nine");
+var nine = await Lexicon.For("nine");
+Require(nine.Find("54388", true).Contains("截图"), "nine");
+Require(new string("abcdefghijklmnopqrstuvwxyz".Select(Lexicon.Digit).ToArray()) == "22233344455566677778889999", "key groups");
+Require(nine.Find("943943", true)[0] == "谢谢", "keypad phrase");
+Require(nine.Find("943943943943943943", true).Length > 0, "rapid keypad entry");
 Require((await Lexicon.For("wubi")).Find("trnt",false)[0]=="我","wubi");
 Require((await Lexicon.For("stroke")).Find("hszh",false).Contains("五"),"stroke");
 Require(Lexicon.ConvertText("简体",true)=="簡體","traditional");
@@ -138,6 +142,20 @@ foreach (int hz in new[] { 20, 60, 144 })
     }
     Require(transfer && wallBounce, "collision transfer and wall reflection");
     Require(!a.Moving && !b.Moving, "eventual rest at " + hz);
+}
+// Change direction every few frames, pushing two neighbours against the walls.
+board = new Board(layout, screen, (_, _) => { });
+for (ulong id = 1; id <= 3; id++) Require(board.Offer(id, "拖动测试", center), "drag setup");
+board.Step(.35f);
+var dragged = board.Active[0];
+dragged.Origin = center;
+board.Grab(dragged, 0);
+for (int i = 1; i <= 1000; i++)
+{
+    board.Drag(center + new Vector2(700 * MathF.Sin(i * .087f), 380 * MathF.Cos(i * .119f)), (ulong)i * 4000);
+    board.Step(.004f);
+    Require(dragged.Scale == 1 && dragged.Center == dragged.Target && board.Held == dragged, "stable drag");
+    Check();
 }
 board = crowd;
 var random = new Random(42);

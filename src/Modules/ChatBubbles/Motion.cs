@@ -99,8 +99,9 @@ internal sealed partial class Board
         float duration = Math.Min(.15f, elapsed);
         int steps = Math.Max(1, (int)MathF.Ceiling(duration * 240));
         float dt = duration / steps;
-        var pos = new Vector2[Active.Count];
-        var radii = Active.Select(b => (b.Next ?? b.Art).Radius).ToArray();
+        var pos = points;
+        var radii = radiiBuffer;
+        for (int i = 0; i < Active.Count; i++) radii[i] = (Active[i].Next ?? Active[i].Art).Radius;
         int held = Held == null ? -1 : Active.IndexOf(Held);
         for (int k = 0; k < steps; k++)
         {

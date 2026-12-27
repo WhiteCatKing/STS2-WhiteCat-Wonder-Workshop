@@ -42,7 +42,8 @@ internal sealed class Balloon(ulong author, Lettering art, Vector2 target)
             }
         }
         progress = Math.Clamp(progress + (Returning ? -dt / .19f : dt / .29f), 0, 1);
-        Scale = progress * progress * (3 - 2 * progress);
+        float scale = progress * progress * (3 - 2 * progress);
+        Scale = Returning ? Math.Min(Scale, scale) : scale;
         if (progress > 0 || !Returning) return true;
         if (Next == null) return false;
         Positioned = false;
@@ -62,6 +63,14 @@ internal sealed partial class Board(Typeset font, Vector2 screen, Action<ulong, 
     internal Balloon? Held;
     private readonly Dictionary<Balloon, Vector2> starts = [];
     private float settling = 1;
+    // Drag, physics and layout run sequentially on the UI thread.
+    private Vector2[] points = [], radiiBuffer = [];
+    private void EnsureBuffers()
+    {
+        if (points.Length == Active.Count) return;
+        points = new Vector2[Active.Count];
+        radiiBuffer = new Vector2[Active.Count];
+    }
 
     internal bool Offer(ulong author, string text, Vector2 target, Func<bool>? publish = null)
     {
@@ -118,8 +127,15 @@ internal sealed partial class Board(Typeset font, Vector2 screen, Action<ulong, 
     {
         if (Held == null) return;
         int held = Active.IndexOf(Held);
-        var trial = Active.Select(b => b.Target).ToArray();
-        var sizes = Active.Select(b => (b.Next ?? b.Art).Radius).ToArray();
+        EnsureBuffers();
+        var trial = points;
+        var sizes = radiiBuffer;
+        for (int i = 0; i < Active.Count; i++)
+        {
+            var b = Active[i];
+            trial[i] = b.Target;
+            sizes[i] = (b.Next ?? b.Art).Radius;
+        }
         // Sweep the pointer path in short steps so even low frame rates cannot
         // tunnel through a neighbour. The held bubble never shares the impulse.
         var from = trial[held];
@@ -128,7 +144,7 @@ internal sealed partial class Board(Typeset font, Vector2 screen, Action<ulong, 
         for (int step = 1; step <= steps; step++)
         {
             trial[held] = from.Lerp(center, step / (float)steps);
-            if (!Packing.Fit(trial, sizes, screen, held)) break;
+            if (!Packing.Fit(trial, sizes, screen, held, allowCorners: false)) break;
             settling = 1;
             for (int i = 0; i < trial.Length; i++) Active[i].Target = trial[i];
         }
@@ -147,10 +163,11 @@ internal sealed partial class Board(Typeset font, Vector2 screen, Action<ulong, 
         }
         if (Held is { Returning: true }) Held = null;
         if (Active.Count == 0) return;
+        EnsureBuffers();
         Simulate(dt);
         settling = Math.Min(1, settling + dt / .29f);
-        var p = new Vector2[Active.Count];
-        var r = new Vector2[Active.Count];
+        var p = points;
+        var r = radiiBuffer;
         for (int i = 0; i < Active.Count; i++)
         {
             var b = Active[i];
@@ -164,9 +181,16 @@ internal sealed partial class Board(Typeset font, Vector2 screen, Action<ulong, 
             // If the flight path is blocked, try the destinations at the
             // current scale. Never emit an intersecting or offscreen frame.
             for (int i = 0; i < p.Length; i++) p[i] = Active[i].Target;
-            if (!Packing.Fit(p, r, screen, held))
+            if (!Packing.Fit(p, r, screen, held, allowCorners: false))
             {
-                foreach (var b in Active) if (b.Returning) b.Scale = 0;
+                // A replacement may reserve less space than the old bubble.
+                // Keep retracting inside that reservation instead of blinking out.
+                foreach (var b in Active)
+                {
+                    if (b.Next == null) continue;
+                    var ratio = b.Next.Radius / b.Art.Radius;
+                    b.Scale = Math.Min(b.Scale, Math.Min(ratio.X, ratio.Y));
+                }
                 for (int i = 0; i < p.Length; i++) p[i] = Active[i].Target;
             }
         }

@@ -39,7 +39,11 @@ internal sealed class Positions
     internal void Set(ulong author, Vector2 center, Vector2 screen)
     {
         var point = center / screen;
-        centers[author] = [point.X, point.Y];
+        if (!centers.TryGetValue(author, out var saved) || saved is not { Length: 2 })
+            centers[author] = saved = new float[2];
+        if (saved[0] == point.X && saved[1] == point.Y) return;
+        saved[0] = point.X;
+        saved[1] = point.Y;
         due = Time.GetTicksMsec() + 250;
     }
 

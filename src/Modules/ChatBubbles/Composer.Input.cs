@@ -29,6 +29,7 @@ internal sealed partial class Composer
     }
     private void SetWords(string[] list)
     {
+        keyboardDirty = true;
         chosen = 0;
         words = Lang.Id == "zht" ? list.Select(s => Lexicon.ConvertText(s, true)).Distinct().ToArray() : list;
     }
@@ -117,7 +118,12 @@ internal sealed partial class Composer
             var value = action[5..];
             Reset();
             mic.Dispose();
-            if (action.StartsWith("lang/")) chat.Select(Layout.Get(value)); else chat.Select(Lang, value);
+            if (action.StartsWith("lang/"))
+            {
+                chat.Select(Layout.Get(value));
+                historyDirty = true;
+            }
+            else chat.Select(Lang, value);
             shift = symbols = false;
             Prepare();
             menu = 0;
@@ -164,10 +170,16 @@ internal sealed partial class Composer
 
     private void Editor(InputEvent e)
     {
+        if (e is InputEventMouseButton { Pressed: true } or InputEventKey { Pressed: true }) keyboardDirty = true;
         if (e is InputEventMouseButton mouse)
         {
             if (mouse.ButtonIndex == MouseButton.Right) { editScrolling = mouse.Pressed; edit.AcceptEvent(); }
-            else if (mouse.ButtonIndex == MouseButton.Left && mouse.Pressed) { menu = 0; if (code.Length > 0) Commit(); }
+            else if (mouse.ButtonIndex == MouseButton.Left)
+            {
+                if (mouse.Pressed) { menu = 0; if (code.Length > 0) Commit(); }
+                // TextEdit can also request IME on a click after GuiInput.
+                Callable.From(SuppressIme).CallDeferred();
+            }
             else if (mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
             {
                 if (mouse.Pressed) edit.ScrollVertical += mouse.ButtonIndex == MouseButton.WheelUp ? -3 : 3;
@@ -208,6 +220,7 @@ internal sealed partial class Composer
             int index = chosen / Page * Page + slot;
             if (slot < Page && index < words.Length) Commit(index);
         }
+        else if (key == Key.Kp1 && Mode == "nine" && !symbols) Act("split");
         else if (key is >= Key.Kp0 and <= Key.Kp9) Write(((int)key - (int)Key.Kp0).ToString());
         else
         {
@@ -220,23 +233,32 @@ internal sealed partial class Composer
         }
     }
 
+    private string HitKey(Vector2 at)
+    {
+        for (int i = targets.Count - 1; i >= 0; i--)
+            if (targets[i].Box.HasPoint(at)) return targets[i].Action;
+        return "";
+    }
     private void Pointer(InputEvent e)
     {
         if (!open) return;
         if (e is InputEventMouseMotion motion)
         {
             cursor = motion.Position;
+            string next = HitKey(cursor);
+            if (hoverKey != next) { hoverKey = next; keyboardDirty = true; }
             if (down == "ink" && ink.Count > 0)
             {
                 var point = (cursor - pad.Position).Clamp(Vector2.Zero, pad.Size);
-                if (point.DistanceSquaredTo(ink[^1][^1]) > 2) ink[^1].Add(point);
+                if (point.DistanceSquaredTo(ink[^1][^1]) > 2) { ink[^1].Add(point); keyboardDirty = true; }
             }
             return;
         }
         if (e is not InputEventMouseButton m) return;
         cursor = m.Position;
         if (m.ButtonIndex != MouseButton.Left) return;
-        var action = targets.LastOrDefault(t => t.Box.HasPoint(cursor)).Action ?? "";
+        keyboardDirty = true;
+        var action = hoverKey = HitKey(cursor);
         if (m.Pressed)
         {
             if (!edit.HasFocus()) FocusEditor();
@@ -245,16 +267,21 @@ internal sealed partial class Composer
             { menu = 0; return; }
             down = action;
             if (down == "mic") mic.Press(Time.GetTicksMsec(), Lang.Id);
-            if (down == "back") { Back(); repeatAt = Time.GetTicksMsec() + 420; }
-            if (down == "ink" && ink.Count < 48) ink.Add([cursor - pad.Position]);
+            else if (down == "ink")
+            {
+                if (ink.Count < 48) ink.Add([cursor - pad.Position]);
+            }
+            else
+            {
+                if (action == "back") repeatAt = Time.GetTicksMsec() + 420;
+                if (action.Length > 0) Act(action);
+            }
         }
         else
         {
-            string held = down;
+            if (down == "ink") InkLookup();
+            else if (down == "mic") mic.Release(Time.GetTicksMsec());
             down = "";
-            if (held == "ink") InkLookup();
-            else if (held == "mic") mic.Release(Time.GetTicksMsec());
-            else if (action == held && held != "back") Act(held);
         }
         surface.AcceptEvent();
     }

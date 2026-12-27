@@ -15,8 +15,28 @@ internal sealed class Overlay : IDisposable
     internal Font Face => font;
     private readonly float line;
     private readonly CanvasLayer layer = new() { Name = "OCU_ChatBubbles", Layer = 128 };
-    private readonly Node2D canvas = new() { Name = "Lettering" };
-    private readonly Dictionary<ulong, TextureButton> handles = [];
+    private readonly Node2D canvas = new() { Name = "Lettering", ZIndex = 2 };
+    private sealed class View(TextureButton hit)
+    {
+        internal readonly TextureButton Hit = hit;
+        internal readonly Node2D Body = new() { Name = "Body_" + hit.Name, ZIndex = 1 };
+        internal readonly Polygon2D Tail = new()
+        {
+            Polygon = [Vector2.Zero, new(1, -1), new(1, 1)], Color = Colors.White, Antialiased = true
+        };
+        internal Lettering? Art;
+
+        internal void Remove()
+        {
+            Hit.Hide();
+            Body.Hide();
+            Tail.Hide();
+            Hit.QueueFree();
+            Body.QueueFree();
+            Tail.QueueFree();
+        }
+    }
+    private readonly Dictionary<ulong, View> handles = [];
     private readonly Dictionary<ulong, NMultiplayerPlayerState> rows = [];
     private readonly Bitmap mask = new();
     private readonly Positions positions;
@@ -99,6 +119,7 @@ internal sealed class Overlay : IDisposable
         notice = tooBig ? (zh ? "气泡放不下，请缩短消息" : "Not enough room. Shorten your message.")
             : (zh ? "消息未发出，请检查联机状态" : "Message not sent. Check your connection.");
         noticeUntil = Time.GetTicksMsec() + 2400;
+        canvas.QueueRedraw();
     }
 
     internal void Tick(ulong now)
@@ -123,27 +144,55 @@ internal sealed class Overlay : IDisposable
         last = now;
         positions.Flush();
         if (board.Active.Count == 0 && handles.Count == 0 && noticeUntil == 0) return;
-        if (now >= noticeUntil) noticeUntil = 0;
+        if (noticeUntil != 0 && now >= noticeUntil)
+        {
+            noticeUntil = 0;
+            canvas.QueueRedraw();
+        }
         foreach (var b in board.Active) b.Origin = Anchor(b.Author);
         board.Step(dt);
-        foreach (var id in handles.Keys.Where(id => !board.Active.Exists(b => b.Author == id)).ToArray())
+        if (handles.Count > 0)
         {
-            handles[id].Hide();
-            handles[id].QueueFree();
-            handles.Remove(id);
+            foreach (var (id, view) in handles)
+            {
+                bool active = false;
+                foreach (var b in board.Active)
+                    if (b.Author == id) { active = true; break; }
+                if (active) continue;
+                view.Remove();
+                handles.Remove(id);
+            }
         }
         foreach (var b in board.Active)
         {
-            if (!handles.TryGetValue(b.Author, out var hit)) hit = AddHandle(b.Author);
+            if (!handles.TryGetValue(b.Author, out var view)) view = AddHandle(b.Author);
+            if (view.Art != b.Art)
+            {
+                view.Art = b.Art;
+                view.Body.QueueRedraw();
+            }
+            // Commit hit area, lettering and connector together. No geometry
+            // rebuild or text shaping while dragging, throwing or swapping ranks.
             var r = b.Art.Radius * b.Scale;
-            hit.Visible = b.Scale > .01f;
-            hit.Position = b.Center - r;
-            hit.Size = 2 * r;
+            view.Hit.Visible = b.Scale > .01f;
+            view.Hit.Position = b.Center - r;
+            view.Hit.Size = 2 * r;
+            view.Body.Visible = b.Scale >= .005f;
+            var delta = b.Center - b.Origin;
+            if (!view.Body.Visible) { view.Tail.Hide(); continue; }
+            view.Body.Transform = new Transform2D(Vector2.Right * b.Scale, Vector2.Down * b.Scale, b.Center);
+            var dir = delta / r;
+            view.Tail.Visible = dir.LengthSquared() > 1;
+            if (view.Tail.Visible)
+            {
+                // Both points of the base chord lie inside the ellipse.
+                var half = dir.Normalized().Orthogonal() * r * .42f;
+                view.Tail.Transform = new Transform2D(delta, half, b.Origin);
+            }
         }
-        canvas.QueueRedraw();
     }
 
-    private TextureButton AddHandle(ulong author)
+    private View AddHandle(ulong author)
     {
         var hit = new TextureButton
         {
@@ -165,7 +214,6 @@ internal sealed class Overlay : IDisposable
                     else if (board.Held?.Author == author)
                     {
                         board.Release(Time.GetTicksUsec());
-                        positions.Flush(true);
                     }
                     hit.AcceptEvent();
                 }
@@ -178,45 +226,39 @@ internal sealed class Overlay : IDisposable
             }
             catch (Exception e) { fail(e); }
         };
+        var view = new View(hit);
+        view.Body.Draw += () => DrawBody(view);
+        layer.AddChild(view.Tail);
+        layer.AddChild(view.Body);
         layer.AddChild(hit);
-        handles.Add(author, hit);
-        return hit;
+        handles.Add(author, view);
+        return view;
+    }
+
+    private void DrawBody(View view)
+    {
+        try
+        {
+            if (view.Art is not { } art) return;
+            for (int i = 0; i < Unit.Length; i++) fill[i] = outline[i] = Unit[i] * art.Radius;
+            outline[^1] = outline[0];
+            view.Body.DrawColoredPolygon(fill, Colors.White);
+            view.Body.DrawPolyline(outline, Colors.White, 1, true);
+            float y = (font.GetAscent(Size) - font.GetDescent(Size) - (art.Lines.Length - 1) * line) / 2;
+            foreach (var s in art.Lines)
+            {
+                float x = -font.GetStringSize(s, fontSize: Size).X / 2;
+                view.Body.DrawString(font, new(x, y), s, fontSize: Size, modulate: Colors.Black);
+                y += line;
+            }
+        }
+        catch (Exception e) { fail(e); }
     }
 
     private void Draw()
     {
         try
         {
-            // Both endpoints of the chord are strictly inside the ellipse.
-            // Draw all tails first so crossing tails cannot paint over text.
-            foreach (var b in board.Active)
-            {
-                if (b.Scale < .005f) continue;
-                var r = b.Art.Radius * b.Scale;
-                var dir = (b.Center - b.Origin) / r;
-                if (dir.LengthSquared() <= 1) continue;
-                var half = dir.Normalized().Orthogonal() * r * .42f;
-                canvas.DrawColoredPolygon([b.Origin, b.Center - half, b.Center + half], Colors.White);
-                canvas.DrawPolyline([b.Center - half, b.Origin, b.Center + half], Colors.White, 1, true);
-            }
-            foreach (var b in board.Active)
-            {
-                if (b.Scale < .005f) continue;
-                canvas.DrawSetTransform(b.Center);
-                for (int i = 0; i < Unit.Length; i++) fill[i] = outline[i] = Unit[i] * b.Art.Radius * b.Scale;
-                outline[^1] = outline[0];
-                canvas.DrawColoredPolygon(fill, Colors.White);
-                canvas.DrawPolyline(outline, Colors.White, 1, true);
-                canvas.DrawSetTransform(b.Center, 0, Vector2.One * b.Scale);
-                float y = (font.GetAscent(Size) - font.GetDescent(Size) - (b.Art.Lines.Length - 1) * line) / 2;
-                foreach (var s in b.Art.Lines)
-                {
-                    float x = -font.GetStringSize(s, fontSize: Size).X / 2;
-                    canvas.DrawString(font, new(x, y), s, fontSize: Size, modulate: Colors.Black);
-                    y += line;
-                }
-            }
-            canvas.DrawSetTransform(Vector2.Zero);
             if (noticeUntil != 0)
             {
                 float width = font.GetStringSize(notice, fontSize: 21).X;

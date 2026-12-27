@@ -5,7 +5,34 @@ namespace OppressiveCombatUI.Modules.ChatBubbles;
 internal sealed class Lexicon
 {
     private record struct Entry(string Code, string Text, int Weight, string? Reading);
-    private readonly Dictionary<string, List<Entry>> index = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, List<Entry>> index = [];
+    private readonly Dictionary<int, string[]> completions = [];
+    private static int Prefix(ReadOnlySpan<char> code)
+    {
+        int key = 0;
+        for (int i = 0; i < Math.Min(3, code.Length); i++) key = (key << 8) | code[i];
+        return key;
+    }
+
+    // Buckets are ordered by code and then by descending frequency. Use a span
+    // so attempting every possible syllable never creates temporary strings.
+    private static int LowerBound(List<Entry> entries, ReadOnlySpan<char> code)
+    {
+        int lo = 0, hi = entries.Count;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >>> 1;
+            if (entries[mid].Code.AsSpan().SequenceCompareTo(code) < 0) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+    private Entry Exact(ReadOnlySpan<char> code)
+    {
+        if (!index.TryGetValue(Prefix(code), out var list)) return default;
+        int at = LowerBound(list, code);
+        return at < list.Count && list[at].Code.AsSpan().SequenceEqual(code) ? list[at] : default;
+    }
     private static readonly Lazy<Task<Lexicon>> Pin = Load("pin"), Nine = Load("nine"), Wubi = Load("wubi"), Stroke = Load("stroke");
     private static Lazy<Task<Lexicon>> Load(string kind) => new(() => Task.Run(() => new Lexicon(kind)));
     internal static Task<Lexicon> For(string kind) => (kind switch
@@ -42,14 +69,20 @@ internal sealed class Lexicon
 
     private Lexicon(string kind)
     {
-        void Add(string code, string text, int weight)
+        void Add(ReadOnlySpan<char> code, ReadOnlySpan<char> text, int weight)
         {
-            string? reading = kind == "nine" ? code : null;
-            code = code.Replace(" ", "").Replace("ü", "v");
-            if (code.Length == 0 || code.Any(c => c < 'a' || c > 'z')) return;
-            if (kind == "nine") code = new string(code.Select(Digit).ToArray());
-            var entry = new Entry(code, text, weight, reading);
-            string key = code[..Math.Min(3, code.Length)];
+            Span<char> buffer = code.Length <= 256 ? stackalloc char[code.Length] : new char[code.Length];
+            int n = 0;
+            foreach (var raw in code)
+            {
+                if (raw == ' ') continue;
+                char c = raw == 'ü' ? 'v' : raw;
+                if (c is < 'a' or > 'z') return;
+                buffer[n++] = kind == "nine" ? Digit(c) : c;
+            }
+            if (n == 0) return;
+            var entry = new Entry(new string(buffer[..n]), text.ToString(), weight, kind == "nine" ? code.ToString() : null);
+            var key = Prefix(buffer[..n]);
             if (!index.TryGetValue(key, out var list)) index[key] = list = [];
             list.Add(entry);
         }
@@ -58,18 +91,41 @@ internal sealed class Lexicon
             .ToDictionary(g => g.Key, g => g.Max(a => int.TryParse(a[2], out var n) ? n : 0)) : null;
         void Table(string name)
         {
-            foreach (string row in Rows(name))
+            using var file = typeof(Lexicon).Assembly.GetManifestResourceStream("assets/ChatBubbles/" + name)!;
+            using var reader = new StreamReader(file, Encoding.UTF8);
+            var chunk = new char[32768];
+            int carry = 0;
+            while (true)
             {
-                string[] parts = row.Split('\t');
-                if (parts.Length < 2) continue;
-                int.TryParse(parts.ElementAtOrDefault(2), out int w);
-                if (name == "base" && w < 140) continue;
-                if (name == "stroke")
+                int read = reader.ReadBlock(chunk.AsSpan(carry));
+                ReadOnlySpan<char> block = chunk.AsSpan(0, carry + read);
+                int end = read == 0 ? block.Length : block.LastIndexOf('\n') + 1;
+                if (end == 0 && read > 0) throw new InvalidDataException(name);
+                foreach (var range in block[..end].Split('\n'))
                 {
-                    if (parts[0].Length != 1 || parts[0][0] is < '\u3400' or > '\u9fff') continue;
-                    w = common!.GetValueOrDefault(parts[0]);
+                    var row = block[range].TrimEnd('\r');
+                    int tab = row.IndexOf('\t');
+                    if (tab < 1 || row[0] == '#') continue;
+                    var word = row[..tab];
+                    var code = row[(tab + 1)..];
+                    int w = 0;
+                    int second = code.IndexOf('\t');
+                    if (second >= 0)
+                    {
+                        int.TryParse(code[(second + 1)..], out w);
+                        code = code[..second];
+                    }
+                    if (name == "base" && w < 140) continue;
+                    if (name == "stroke")
+                    {
+                        if (word.Length != 1 || word[0] is < '㐀' or > '鿿') continue;
+                        w = common!.GetValueOrDefault(word.ToString());
+                    }
+                    Add(code, word, w);
                 }
-                Add(parts[1], parts[0], w);
+                if (read == 0) break;
+                carry = block.Length - end;
+                block[end..].CopyTo(chunk);
             }
         }
         if (kind is "stroke" or "wubi") Table(kind);
@@ -89,32 +145,45 @@ internal sealed class Lexicon
                 Add(parts[1], parts[0], 4000000);
             }
         }
-        foreach (var bucket in index.Values) bucket.Sort((a, b) => b.Weight.CompareTo(a.Weight));
-        // Keep small prefix lists for the first two taps of longer words.
         foreach (var (key, bucket) in index.ToArray())
         {
-            if (key.Length < 3) continue;
-            for (int i = 1; i <= 2; i++)
+            if (key < 65536) continue;
+            bucket.Sort((a, b) => b.Weight.CompareTo(a.Weight));
+            for (int shift = 8; shift <= 16; shift += 8)
             {
-                if (!index.TryGetValue(key[..i], out var shortList)) index[key[..i]] = shortList = [];
-                shortList.AddRange(bucket.Take(12));
+                int prefix = key >> shift;
+                if (!index.TryGetValue(prefix, out var shortList)) index[prefix] = shortList = [];
+                for (int i = 0; i < Math.Min(12, bucket.Count); i++) shortList.Add(bucket[i]);
             }
         }
         foreach (var (key, bucket) in index)
-            if (key.Length < 3) bucket.Sort((a, b) => b.Weight.CompareTo(a.Weight));
+        {
+            // One to three keys can match thousands of entries. Rank those
+            // prefixes on the loader thread, never on a mouse-down event.
+            int length = key < 256 ? 1 : key < 65536 ? 2 : 3;
+            if (bucket.Count > 150)
+                completions[key] = bucket.Where(e => e.Code.Length > length)
+                    .OrderByDescending(e => e.Weight).Take(150).Select(e => e.Text).ToArray();
+            bucket.Sort(static (a, b) => {
+                int order = string.CompareOrdinal(a.Code, b.Code);
+                return order != 0 ? order : b.Weight.CompareTo(a.Weight);
+            });
+        }
     }
 
-    internal string? Reading(string code) => index.GetValueOrDefault(code[..Math.Min(3, code.Length)])?
-        .Find(e => e.Code == code).Reading;
+    internal string? Reading(string code) => Exact(code).Reading;
 
     internal string[] Find(string code, bool segment)
     {
         if (code.Length == 0) return [];
-        List<Entry>? Bucket(string part) => index.GetValueOrDefault(part[..Math.Min(part.Length, 3)]);
-        var hit = Bucket(code);
+        index.TryGetValue(Prefix(code), out var hit);
         var result = new List<string>();
+        int cursor = hit == null ? 0 : LowerBound(hit, code);
         if (hit != null)
-            result.AddRange(hit.Where(e => e.Code == code).Take(120).Select(e => e.Text));
+        {
+            while (cursor < hit.Count && hit[cursor].Code == code && result.Count < 120)
+                result.Add(hit[cursor++].Text);
+        }
         if (segment && code.Length >= 3)
         {
             var best = new (double score, string? text)[code.Length + 1];
@@ -124,9 +193,7 @@ internal sealed class Lexicon
                 if (best[i].text == null) continue;
                 for (int n = 1; n <= Math.Min(16, code.Length - i); n++)
                 {
-                    string part = code.Substring(i, n);
-                    if (Bucket(part) is not { } list) continue;
-                    var e = list.Find(e => e.Code == part);
+                    var e = Exact(code.AsSpan(i, n));
                     if (e.Text == null) continue;
                     double score = best[i].score + Math.Log(e.Weight + 1) - 20;
                     if (best[i + n].text == null || best[i + n].score < score)
@@ -135,9 +202,15 @@ internal sealed class Lexicon
             }
             if (best[^1].text is { } phrase) result.Add(phrase);
         }
-        if (hit != null)
-            result.AddRange(hit.Where(e => e.Code.Length > code.Length && e.Code.StartsWith(code, StringComparison.Ordinal))
-                .Take(150).Select(e => e.Text));
+        if (code.Length <= 3 && completions.TryGetValue(Prefix(code), out var common))
+            result.AddRange(common);
+        else if (hit != null && result.Count < 120)
+        {
+            int end = cursor;
+            while (end < hit.Count && hit[end].Code.StartsWith(code, StringComparison.Ordinal)) end++;
+            if (end > cursor)
+                result.AddRange(hit.Skip(cursor).Take(end - cursor).OrderByDescending(e => e.Weight).Take(150).Select(e => e.Text));
+        }
         return result.Distinct().Take(120).ToArray();
     }
 }

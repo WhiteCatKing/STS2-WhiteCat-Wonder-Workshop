@@ -44,8 +44,9 @@ internal sealed partial class Composer
 
     private void Button(Rect2 r, string action, string label, int size = 22, bool special = false, bool selected = false)
     {
-        targets.Add(new(r, action));
-        bool hover = r.HasPoint(cursor), held = down == action && hover;
+        var hit = r.Grow(3);
+        targets.Add(new(hit, action));
+        bool hover = hit.HasPoint(cursor), held = down == action && hover;
         var baseColor = selected ? Mint : special ? new Color("28444e") : new Color("385661");
         Box(surface, r, new Color("09171d"), 9);
         r = new Rect2(r.Position + new Vector2(0, held ? 3 : 0), r.Size - new Vector2(0, 3));
@@ -150,7 +151,8 @@ internal sealed partial class Composer
             for (int i = 0; i < labels.Length; i++)
             {
                 string action = Mode == "nine" ? (i == 0 ? "split" : "key/" + (i + 1)) : "key/" + (i < 5 ? "hspnz"[i] : '？');
-                var rect = new Rect2(left + cellWidth * (i % 3), top + (i / 3) * step, cellWidth - 6, step * (Mode == "nine" ? 1 : 1.5f) - 6);
+                int row = Mode == "nine" ? 2 - i / 3 : i / 3;
+                var rect = new Rect2(left + cellWidth * (i % 3), top + row * step, cellWidth - 6, step * (Mode == "nine" ? 1 : 1.5f) - 6);
                 if (Mode == "stroke" && i >= 3) rect.Position += new Vector2(0, step * .5f);
                 Button(rect, action, labels[i], 24);
                 Text(surface, new(rect.Position + new Vector2(8, 4), new(22, 24)), (i + 1).ToString(), 15, Muted);

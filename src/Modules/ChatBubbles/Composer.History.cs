@@ -12,12 +12,18 @@ internal sealed partial class Composer
     {
         if (e is InputEventMouseMotion move && grip != 0)
         {
-            if (grip == 1) history = goal = Math.Clamp(initial + (grabX - move.GlobalPosition.X) / screen.X, 0, .5f);
-            else scroll = Math.Clamp(scroll - move.Relative.Y, 0, maxScroll);
+            if (grip == 1)
+            {
+                float next = Math.Clamp(initial + (grabX - move.GlobalPosition.X) / screen.X, 0, .5f);
+                if ((history == 0) != (next == 0)) historyDirty = true;
+                history = goal = next;
+            }
+            else { scroll = Math.Clamp(scroll - move.Relative.Y, 0, maxScroll); historyDirty = true; }
         }
         if (e is not InputEventMouseButton m) return;
         if (m.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
         {
+            historyDirty = true;
             if (m.Pressed) scroll = Math.Clamp(scroll + (m.ButtonIndex == MouseButton.WheelUp ? -100 : 100), 0, maxScroll);
         }
         else if (m.ButtonIndex is MouseButton.Left or MouseButton.Right)
@@ -39,11 +45,12 @@ internal sealed partial class Composer
 
     private void PaintHistory()
     {
-        float width = drawer.Size.X - 42;
+        // Control offsets can introduce subpixel drift when the sheet moves.
+        float width = screen.X * .5f;
         var tab = new Rect2(0, screen.Y / 2 - 58, 42, 116);
         Box(drawer, tab, new Color("101d26"), 10);
-        Arrow(drawer, tab.GetCenter(), width > 0 ? 1 : -1, Ivory);
-        if (width < 1) return;
+        Arrow(drawer, tab.GetCenter(), history > 0 ? 1 : -1, Ivory);
+        if (history <= 0) return;
         drawer.DrawRect(new Rect2(42, 0, width, screen.Y), new Color("030506fa"));
         if (width < 88) return;
         float usable = width - 44;
@@ -63,8 +70,16 @@ internal sealed partial class Composer
             scroll = Math.Max(0, y - screen.Y + 96);
         }
         maxScroll = Math.Max(0, y - screen.Y + 96);
-        foreach (var row in log)
+        int lo = 0, hi = log.Count;
+        while (lo < hi)
         {
+            int mid = (lo + hi) / 2;
+            if (log[mid].Y + log[mid].Height <= scroll) lo = mid + 1;
+            else hi = mid;
+        }
+        for (int i = lo; i < log.Count; i++)
+        {
+            var row = log[i];
             float top = row.Y + 76 - scroll;
             if (top > screen.Y) break;
             if (top + row.Height < 72) continue;
