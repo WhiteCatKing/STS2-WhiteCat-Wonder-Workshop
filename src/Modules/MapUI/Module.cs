@@ -128,9 +128,9 @@ internal sealed class Module : IUiModule
             }
 
             var manager = NGame.Instance!.CursorManager;
-            // A different cursor owner must still be detected and respected.
+            // Losing either slot ends this handoff, even if the map stays open.
             bool changed = owner != null && (owner != manager || !OwnsCursor(manager));
-            if (changed) Release(resetMotion: false);
+            if (changed) Release();
             // Follow the same effective tool as the map buttons, including temporary overrides.
             var mode = map.Drawings.GetLocalDrawingMode();
             if (owner == null)
@@ -138,11 +138,14 @@ internal sealed class Module : IUiModule
                 if (!inside && !changed) return;
                 var flat = Flat!.GetValue(manager);
                 var tilted = Tilted!.GetValue(manager);
+                // Hover effects (e.g. at a rest site) can outlive the screen that
+                // set them. Yield without writing either slot and retry next frame.
+                // Native pen and eraser always use two distinct images.
                 if (flat != null || tilted != null)
                 {
+                    if (flat == null || tilted == null || ReferenceEquals(flat, tilted)) return;
                     var native = NativeCursor(mode);
-                    if (!ReferenceEquals(flat, native.Flat) || !ReferenceEquals(tilted, native.Tilted))
-                        throw new InvalidOperationException("已有自定义地图光标，保留现有效果");
+                    if (!ReferenceEquals(flat, native.Flat) || !ReferenceEquals(tilted, native.Tilted)) return;
                     (originalFlat, originalTilted, originalHotspot) = native;
                 }
             }
@@ -185,7 +188,7 @@ internal sealed class Module : IUiModule
         if (screen?.IsVisibleInTree() != true) Release();
     }
 
-    private void Release(bool resetMotion = true)
+    private void Release()
     {
         if (owner == null) return;
         var previous = owner;
@@ -199,11 +202,8 @@ internal sealed class Module : IUiModule
             else previous.StopOverridingCursor();
         }
         originalFlat = originalTilted = null;
-        if (resetMotion)
-        {
-            lastTick = 0;
-            rig?.Reset();
-        }
+        lastTick = 0;
+        rig?.Reset();
     }
 
     private void Detach()
