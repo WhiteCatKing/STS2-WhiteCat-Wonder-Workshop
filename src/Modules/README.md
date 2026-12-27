@@ -19,7 +19,7 @@
 
 ```text
 src/
-  OppressiveCombatUI.csproj
+  WhiteCatWonderWorkshop.csproj
   Bootstrap/
     EntryPoint.cs           游戏入口，隔离每个模块的启动异常
     ModuleCatalog.cs        注册模块工厂

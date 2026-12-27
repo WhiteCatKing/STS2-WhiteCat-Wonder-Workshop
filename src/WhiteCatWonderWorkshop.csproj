@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
+    <!-- 维持已发布版本的程序集与命名空间，兼容旧安装。 -->
+    <AssemblyName>OppressiveCombatUI</AssemblyName>
+    <RootNamespace>OppressiveCombatUI</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <GameDir Condition="'$(GameDir)' == ''">$(STS2_GAME_DIR)</GameDir>

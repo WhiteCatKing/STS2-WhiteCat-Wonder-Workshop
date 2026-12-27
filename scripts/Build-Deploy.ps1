@@ -8,7 +8,10 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
+# 项目名和本地分发名可以变更，游戏安装目录和运行文件名跟随原 Mod ID。
 $id = 'OppressiveCombatUI'
+$project = 'WhiteCatWonderWorkshop'
+$packageName = '白猫的奇幻工坊'
 if (!$GameDir) { $GameDir = 'D:\steam\steamapps\common\Slay the Spire 2' }
 if (!$ModsDir) { $ModsDir = Join-Path $GameDir 'mods' }
 if (!(Test-Path -LiteralPath (Join-Path $GameDir 'data_sts2_windows_x86_64\sts2.dll') -PathType Leaf)) {
@@ -23,14 +26,21 @@ if (!(Get-ChildItem -LiteralPath "$root\src\Modules" -File -Recurse -Filter 'Mod
 if (Get-Process -Name SlayTheSpire2 -ErrorAction SilentlyContinue) {
     throw '请先退出游戏再部署，以免文件被占用。'
 }
-$manifest = Get-Content -LiteralPath "$root\packaging\$id.template.json" -Encoding UTF8 -Raw | ConvertFrom-Json
+$manifest = Get-Content -LiteralPath "$root\packaging\$project.template.json" -Encoding UTF8 -Raw | ConvertFrom-Json
 if ($manifest.id -cne $id -or $manifest.affects_gameplay -isnot [bool] -or $manifest.affects_gameplay -or
     $manifest.has_pck -ne $false -or $manifest.has_dll -ne $true) {
     throw '清单与纯本地 UI 的 DLL 打包规则不符。'
 }
 $manifest.version = $Version
-$targets = @((Join-Path $root $id), (Join-Path $mods $id))
-$zip = Join-Path $root "$id.zip"
+$packageDir = Join-Path $root $packageName
+if (Test-Path -LiteralPath $packageDir) {
+    $folder = Get-Item -LiteralPath $packageDir -Force
+    if (!$folder.PSIsContainer -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "成品路径不是普通目录 $packageDir"
+    }
+}
+$targets = @((Join-Path $packageDir $id), (Join-Path $mods $id))
+$zip = Join-Path $root "$packageName-v$Version.zip"
 $names = @("$id.json", "$id.dll")
 foreach ($dir in $targets) {
     if (!(Test-Path -LiteralPath $dir)) { continue }
@@ -52,7 +62,7 @@ if (Test-Path -LiteralPath $zip) {
     if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "压缩包路径异常 $zip" }
 }
 
-dotnet build "$root\src\$id.csproj" --nologo -c Release "-p:GameDir=$GameDir" "-p:Version=$Version"
+dotnet build "$root\src\$project.csproj" --nologo -c Release "-p:GameDir=$GameDir" "-p:Version=$Version"
 if ($LASTEXITCODE -ne 0) { throw '构建失败，未更新成品。' }
 $work = Join-Path $root ('.build\' + [guid]::NewGuid().ToString('N'))
 $stage = Join-Path $work $id
@@ -60,7 +70,7 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 Copy-Item -LiteralPath "$root\src\bin\Release\net9.0\$id.dll" -Destination $stage
 [IO.File]::WriteAllText("$stage\$id.json", ($manifest | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::CreateFromDirectory($stage, "$work\$id.zip", [IO.Compression.CompressionLevel]::Optimal, $true)
+[IO.Compression.ZipFile]::CreateFromDirectory($stage, "$work\$packageName-v$Version.zip", [IO.Compression.CompressionLevel]::Optimal, $true)
 
 # 仅替换自有文件。写入之前保存旧文件，失败时逐一恢复。
 $changes = @()
@@ -68,7 +78,7 @@ foreach ($dir in $targets) {
     if (!(Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
     foreach ($name in $names) { $changes += @{ From = "$stage\$name"; To = "$dir\$name" } }
 }
-$changes += @{ From = "$work\$id.zip"; To = $zip }
+$changes += @{ From = "$work\$packageName-v$Version.zip"; To = $zip }
 $written = @()
 try {
     foreach ($change in $changes) {
@@ -95,5 +105,5 @@ try {
 if ([IO.Path]::GetFullPath($work).StartsWith("$root\.build\", [StringComparison]::OrdinalIgnoreCase)) {
     Remove-Item -LiteralPath $work -Recurse -Force
 }
-Write-Host "已打包并校验 $id $Version"
+Write-Host "已打包并校验 $packageName v$Version"
 Write-Host $targets[0], $zip, $targets[1] -Separator ([Environment]::NewLine)

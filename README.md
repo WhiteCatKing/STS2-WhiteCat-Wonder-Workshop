@@ -13,13 +13,13 @@
 
 ## 安装与更新
 
-**v0.27.5**　[下载最新版 OppressiveCombatUI.zip](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest/download/OppressiveCombatUI.zip) · [版本说明](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest) · [更新日志](CHANGELOG.md)
+**v0.27.5**　[下载白猫的奇幻工坊安装包](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest/download/OppressiveCombatUI.zip) · [版本说明](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest) · [更新日志](CHANGELOG.md)
 
 1. 安装并启用 [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295) 和 [律析 RitsuMetrics](https://steamcommunity.com/sharedfiles/filedetails/?id=3764641362)。
-2. 退出游戏，将安装包解压到游戏的 `mods` 目录。确认文件位于 `mods/OppressiveCombatUI/` 下。
+2. 退出游戏，将安装包直接解压到游戏的 `mods` 目录，不要额外套一层同名文件夹。确认文件位于 `mods/OppressiveCombatUI/` 下。
 3. 重新启动游戏，在模组列表里找到「白猫的奇幻工坊」。
 
-从「压迫感战斗 UI」升级时，直接覆盖原目录里的 DLL 和 JSON 即可。原来的配置继续使用，无需安装第二份。队友无需安装也能联机，想互相看见聊天气泡，双方都需要安装。
+本地分享包名为 `白猫的奇幻工坊-v<版本号>.zip`。包内保留原安装目录，和 GitHub 下载版、创意工坊版三选一即可。从「压迫感战斗 UI」升级时，直接覆盖原目录里的 DLL 和 JSON 即可。原来的配置继续使用，无需安装第二份。队友无需安装也能联机，想互相看见聊天气泡，双方都需要安装。
 
 ## 工坊使用指南
 
@@ -81,5 +81,5 @@ Steam 房间和 Windows 本机双开中，两人都开启星空时，双方的�
 只检查工程能否编译时，在仓库中运行以下命令，不会改动游戏。
 
 ```powershell
-dotnet build .\src\OppressiveCombatUI.csproj -c Release
+dotnet build .\src\WhiteCatWonderWorkshop.csproj -c Release
 ```
