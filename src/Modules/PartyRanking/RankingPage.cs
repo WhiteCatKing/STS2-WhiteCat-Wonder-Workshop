@@ -18,7 +18,7 @@ internal static class RankingPage
             "zhs" => zh, "zht" => traditional, _ => en
         });
 
-    internal static Action Register(Func<bool> enabled, Action<Exception> fail)
+    internal static Func<bool> Register(Func<bool> enabled, Action<Exception> fail)
     {
         var toggles = ModSettingsRegistry.GetPages().Where(page => page.ModId == Owner)
             .SelectMany(page => page.Sections).SelectMany(section => section.Entries)
@@ -48,6 +48,7 @@ internal static class RankingPage
             var current = (overlay?.Binding.Read() ?? true, percentages?.Binding.Read() ?? true);
             if (previous != current) Metrics.SettingsChanged();
             previous = current;
+            return current.Item1;
         };
     }
 
@@ -61,7 +62,7 @@ internal static class RankingPage
     {
         try
         {
-            if (enabled() && Metrics.Find(true) is { } window)
+            if (enabled() && Metrics.Find(out _, true) is { } window)
             {
                 var options = Metrics.Options(Metrics.Menu(window)).ToArray();
                 var picker = new DashboardDropdown
@@ -75,7 +76,7 @@ internal static class RankingPage
                 {
                     try
                     {
-                        if (!picker.IsVisibleInTree() || !enabled() || Metrics.Find(true) is not { } current) return;
+                        if (!picker.IsVisibleInTree() || !enabled() || Metrics.Find(out _, true) is not { } current) return;
                         options = Metrics.Options(Metrics.Menu(current)).ToArray();
                         picker.Clear();
                         foreach (var option in options) picker.AddItem(option.Name);
@@ -87,7 +88,7 @@ internal static class RankingPage
                 {
                     try
                     {
-                        if (!enabled() || Metrics.Find(true) is not { } active) return;
+                        if (!enabled() || index < 0 || index >= options.Length || Metrics.Find(out _, true) is not { } active) return;
                         Metrics.Choose(active, options[index].Metric);
                     }
                     catch (Exception error) { fail(error); }

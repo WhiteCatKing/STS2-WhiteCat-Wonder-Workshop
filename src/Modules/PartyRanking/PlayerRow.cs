@@ -15,7 +15,7 @@ internal sealed class PlayerRow : IDisposable
     private readonly Control? health, top, reticle;
     private readonly uint healthLayer, topLayer;
     private readonly Vector2 origin, iconOrigin, iconScale, fittedIcon, fittedScale;
-    private readonly Vector2 hitSize, reticleSize, reticleOrigin, pivot;
+    private readonly Vector2 hitSize, reticleSize, reticleOrigin, reticleScale, pivot;
     // Vanilla border textures protrude 10 px beyond the reticle and have a 2 px transparent edge.
     private static readonly Vector2 Inset = new(8, 8);
     private readonly RowArt art;
@@ -35,17 +35,34 @@ internal sealed class PlayerRow : IDisposable
     private readonly List<(CanvasItem Item, Material? Material)> tinted = [];
     private ShaderMaterial? gray;
 
-    internal PlayerRow(Player player, NMultiplayerPlayerState? native, Control root, Font font, int seat, Action<Exception> fail)
+    internal bool Attached(NMultiplayerPlayerStateContainer list) =>
+        Ranking.Alive(body) && body.GetParent() == (native != null ? list : root)
+        && Ranking.Alive(meter) && meter.GetParent() == body && Ranking.Alive(icon)
+        && (native == null || (ReferenceEquals(native.Player, player) && Ranking.Alive(health!)
+            && Ranking.Alive(top!) && Ranking.Alive(reticle!) && Ranking.Alive(native.Hitbox)));
+
+    internal bool Represents(Player current) => ReferenceEquals(player, current);
+
+    internal void CheckPlacement(Dictionary<NMultiplayerPlayerState, RowHandoff> moved)
+    {
+        if (!placed || native == null) return;
+        var applied = new RowPose(last, Vector2.One * scale, fittedIcon, fittedScale);
+        if (!applied.Matches(RowPose.Read(body, icon)))
+            moved[native] = new(new(origin, Vector2.One, iconOrigin, iconScale), applied);
+    }
+
+    internal PlayerRow(Player player, NMultiplayerPlayerState? native, Control root, Font font, int seat,
+        Action<Exception> fail, RowPose? original)
     {
         this.player = player;
         this.native = native;
         this.root = root;
-        origin = native?.Position ?? Vector2.Zero;
+        origin = original?.Position ?? native?.Position ?? Vector2.Zero;
         if (native != null)
         {
             body = native;
             focus = new SoftFocus(body);
-            if (!body.Scale.IsEqualApprox(Vector2.One) || body.HasNode("OCU_Meter") || body.ClipContents)
+            if (body.HasNode("OCU_Meter") || body.ClipContents)
                 throw new InvalidOperationException("Native player row already has a custom layout.");
             health = body.GetNode<Control>("%HealthBar");
             top = body.GetNode<Control>("TopInfoContainer");
@@ -56,6 +73,7 @@ internal sealed class PlayerRow : IDisposable
             reticle = body.GetNode<Control>("%SelectionReticle");
             reticleSize = reticle.Size;
             reticleOrigin = reticle.Position;
+            reticleScale = reticle.Scale;
             pivot = reticle.PivotOffset;
             hitSize = native.Hitbox.Size;
         }
@@ -73,8 +91,8 @@ internal sealed class PlayerRow : IDisposable
             };
             body.AddChild(icon);
         }
-        iconOrigin = icon.Position;
-        iconScale = icon.Scale;
+        iconOrigin = original?.IconPosition ?? icon.Position;
+        iconScale = original?.IconScale ?? icon.Scale;
         fittedScale = iconScale * 60 / Math.Max(1, Math.Max(icon.Size.X * iconScale.X, icon.Size.Y * iconScale.Y));
         fittedIcon = RowArt.Center - icon.Size * fittedScale * .5f - icon.PivotOffset * (Vector2.One - fittedScale);
         relative = body.ZAsRelative;
@@ -82,8 +100,17 @@ internal sealed class PlayerRow : IDisposable
         meter = new Control { Name = "OCU_Meter", Size = RowArt.Size, MouseFilter = Control.MouseFilterEnum.Ignore };
         body.AddChild(meter);
         body.MoveChild(meter, 0);
-        art = new RowArt(meter, font, player, seat, native, fail);
-        drawer = new StatusDrawer(meter, font, fail);
+        try
+        {
+            art = new RowArt(meter, font, player, seat, native, fail);
+            drawer = new StatusDrawer(meter, font, fail);
+        }
+        catch
+        {
+            // The caller cannot dispose a row whose constructor never returned.
+            meter.QueueFree();
+            throw;
+        }
     }
 
     internal bool CanTarget(NTargetManager manager)
@@ -189,12 +216,8 @@ internal sealed class PlayerRow : IDisposable
 
     internal void Draw(ulong now, float dt, float end, NMultiplayerPlayerStateContainer parent)
     {
-        if (!GodotObject.IsInstanceValid(body) || !GodotObject.IsInstanceValid(meter) ||
-            body.GetParent() != (native != null ? parent : root) || meter.GetParent() != body ||
-            (placed && (!body.Position.IsEqualApprox(last) || !body.Scale.IsEqualApprox(Vector2.One * scale)
-                || body.ZIndex != lastZ || !icon.Position.IsEqualApprox(fittedIcon) || !icon.Scale.IsEqualApprox(fittedScale)
-                || (health != null && (health.VisibilityLayer != 0 || top!.VisibilityLayer != 0)))))
-            throw new InvalidOperationException("Player row was replaced or moved by another UI.");
+        if (placed && (body.ZIndex != lastZ || (health != null && (health.VisibilityLayer != 0 || top!.VisibilityLayer != 0))))
+            throw new InvalidOperationException("Player row visibility or depth changed.");
         if (!placed)
         {
             placed = true;
@@ -240,6 +263,7 @@ internal sealed class PlayerRow : IDisposable
                 if (reticle!.PivotOffset == RowArt.Size / 2 - Inset) reticle.PivotOffset = pivot;
                 if (reticle.Size == RowArt.Size - 2 * Inset) reticle.Size = reticleSize;
                 if (reticle.Position == Inset) reticle.Position = reticleOrigin;
+                if (reticle.Scale == Vector2.One) reticle.Scale = reticleScale;
             }
             if (native.Position.IsEqualApprox(last)) native.Position = origin;
             if (native.Scale.IsEqualApprox(Vector2.One * scale)) native.Scale = Vector2.One;

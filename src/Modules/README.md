@@ -5,7 +5,7 @@
 | 模块 | UI 范围 | 入口与说明 | 状态 |
 | --- | --- | --- | --- |
 | ChatBubbles | 联机气泡样式与预览、鼠标键盘、候选输入、手写、离线语音与本局历史 | [说明](ChatBubbles/README.md) · [入口](ChatBubbles/Module.cs) | v0.27.0 |
-| PartyRanking | 加粗双条和条内数字、升名抬起落位、榜首流光金冠，沿用律析指标与设置 | [说明](PartyRanking/README.md) · [入口](PartyRanking/Module.cs) | v0.20.0 |
+| PartyRanking | 加粗双条和条内数字、升名抬起落位、榜首流光金冠，沿用律析指标与设置，浮窗切换和玩家栏临时移位后恢复 | [说明](PartyRanking/README.md) · [入口](PartyRanking/Module.cs) | v0.27.4 |
 | EncounterIntro | Boss、精英与盛碗虫（石）的多语言白字替换开场提示，保留底影与冲击声 | [说明](EncounterIntro/README.md) · [入口](EncounterIntro/Module.cs) | v0.18.1 |
 | BossHealthBar | Boss 和精英分段血条、按血量分色、死亡淡出、原位复活与流动金框、异蛙分裂同排、临时布局冲突解除后恢复 | [说明](BossHealthBar/README.md) · [入口](BossHealthBar/Module.cs) | v0.27.3 |
 | MonsterHitSound | 敌方伤害跳字音效 | [说明](MonsterHitSound/README.md) · [入口](MonsterHitSound/Module.cs) | v0.8.0 |

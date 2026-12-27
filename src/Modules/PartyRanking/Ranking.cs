@@ -15,9 +15,8 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
 {
     internal NMultiplayerPlayerStateContainer List => list;
     internal Control Window => window;
-    internal int Count => rows.Count;
     internal bool Valid => Alive(list) && Alive(window) && window.IsVisibleInTree() && Alive(root);
-    private static bool Alive(Node node) => GodotObject.IsInstanceValid(node) && node.IsInsideTree() && !node.IsQueuedForDeletion();
+    internal static bool Alive(Node? node) => node != null && GodotObject.IsInstanceValid(node) && node.IsInsideTree() && !node.IsQueuedForDeletion();
 
     private readonly uint layer = window.VisibilityLayer;
     private readonly Control.MouseBehaviorRecursiveEnum mouse = window.MouseBehaviorRecursive;
@@ -47,7 +46,56 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
     private ulong previousFrame;
     private readonly List<PlayerRow> visual = [];
 
-    internal void Mount(IReadOnlyList<Player> players)
+    internal bool Matches(IReadOnlyList<Player> players)
+    {
+        if (rows.Count != players.Count) return false;
+        for (int i = 0; i < rows.Count; ++i)
+            if (!rows[i].Represents(players[i])) return false;
+        return true;
+    }
+
+    internal bool CheckRows(Dictionary<NMultiplayerPlayerState, RowHandoff> moved)
+    {
+        foreach (var row in rows)
+        {
+            if (!row.Attached(list)) return false;
+            row.CheckPlacement(moved);
+        }
+        return moved.Count == 0;
+    }
+
+    // A container can already have enough children while old players are still
+    // queued for deletion, or while the rebuilt rows are not bound to players.
+    internal static string? Prepare(NMultiplayerPlayerStateContainer list, IReadOnlyList<Player> players,
+        Dictionary<NMultiplayerPlayerState, RowHandoff> moved, out NMultiplayerPlayerState?[] seats)
+    {
+        seats = new NMultiplayerPlayerState?[players.Count];
+        if (list.GetParent().GetNodeOrNull("OCU_PartyRanking")?.IsQueuedForDeletion() == true)
+            return "waiting for previous UI cleanup";
+        if (players.Count == 1) return null;
+        foreach (var row in list.GetChildren().OfType<NMultiplayerPlayerState>())
+        {
+            if (!Alive(row) || !row.IsNodeReady() || row.Player == null) return "waiting for player rows";
+            int seat = 0;
+            while (seat < players.Count && players[seat].NetId != row.Player.NetId) seat++;
+            if (seat == players.Count || seats[seat] != null || !ReferenceEquals(players[seat], row.Player))
+                return "waiting for player bindings";
+            if (row.GetNodeOrNull("OCU_Meter")?.IsQueuedForDeletion() == true) return "waiting for previous UI cleanup";
+            var icon = row.GetNodeOrNull<Control>("%CharacterIcon");
+            if (icon == null || !Alive(icon) || !Alive(row.Hitbox)
+                || !Alive(row.GetNodeOrNull<Control>("%HealthBar")) || !Alive(row.GetNodeOrNull<Control>("TopInfoContainer"))
+                || !Alive(row.GetNodeOrNull<Control>("%SelectionReticle"))) return "waiting for player controls";
+            bool available = moved.TryGetValue(row, out var handoff)
+                ? handoff.Released(RowPose.Read(row, icon))
+                : row.Scale.IsEqualApprox(Vector2.One);
+            if (!available) return "player layout in use";
+            seats[seat] = row;
+        }
+        return Array.IndexOf(seats, null) >= 0 ? "waiting for player rows" : null;
+    }
+
+    internal void Mount(IReadOnlyList<Player> players, NMultiplayerPlayerState?[] seats,
+        Dictionary<NMultiplayerPlayerState, RowHandoff> moved)
     {
         var parent = list.GetParent();
         if (parent.HasNode("OCU_PartyRanking") || layer == 0 || mouse == Control.MouseBehaviorRecursiveEnum.Disabled)
@@ -68,12 +116,11 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         settings.Pressed += Settings;
         root.AddChild(picker);
         root.AddChild(settings);
-        var native = list.GetChildren().OfType<NMultiplayerPlayerState>().ToDictionary(v => v.Player.NetId);
         foreach (var player in players)
         {
-            var state = players.Count == 1 ? null : native[player.NetId];
-            var row = new PlayerRow(player, state, root, font, rows.Count, fail);
-            rows.Add(row);
+            var state = seats[rows.Count];
+            RowPose? original = state != null && moved.TryGetValue(state, out var handoff) ? handoff.Original : null;
+            rows.Add(new PlayerRow(player, state, root, font, rows.Count, fail, original));
         }
         visual.AddRange(rows);
         if (rows.Count > 1)

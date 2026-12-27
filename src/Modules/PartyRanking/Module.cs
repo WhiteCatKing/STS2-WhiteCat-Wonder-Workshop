@@ -1,6 +1,7 @@
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 using MegaCrit.Sts2.Core.Runs;
 using OppressiveCombatUI.Core;
 
@@ -13,7 +14,9 @@ internal sealed class Module(CombatHudLayers layers) : IUiModule
     private Action<string>? stop;
     private Ranking? ranking;
     private ulong nextPoll;
-    private Action? syncSettings;
+    private Func<bool>? syncSettings;
+    private readonly Dictionary<NMultiplayerPlayerState, RowHandoff> moved = [];
+    private string? status;
     private bool patched;
 
     public void Attach(Action<string> disable)
@@ -47,31 +50,75 @@ internal sealed class Module(CombatHudLayers layers) : IUiModule
         try
         {
             ulong now = Time.GetTicksMsec();
+            if (ranking != null && !ranking.CheckRows(moved))
+            {
+                Clear();
+                Report(moved.Count > 0 ? "player layout in use" : "player rows detached");
+                nextPoll = now + 65;
+                return;
+            }
             if (now >= nextPoll || ranking is { Valid: false })
             {
                 nextPoll = now + 65;
-                var list = NRun.Instance?.GlobalUi?.MultiplayerPlayerContainer;
-                var state = RunManager.Instance.IsInProgress ? RunManager.Instance.DebugOnlyGetState() : null;
-                if (state != null) syncSettings?.Invoke();
-                var window = state != null && GodotObject.IsInstanceValid(list) && list!.IsInsideTree()
-                    ? Metrics.Find() : null;
-                if (ranking != null && (!ranking.Valid || ranking.List != list || ranking.Window != window
-                    || ranking.Count != state?.Players.Count)) Clear();
-                if (window != null && state != null && state.Players.Count > 0)
-                {
-                    if (ranking == null)
-                    {
-                        if (Metrics.Read(window) == null || (state.Players.Count > 1 && list!.GetChildCount() < state.Players.Count)) return;
-                        ranking = new Ranking(list!, window, layers, Fail);
-                        ranking.Mount(state.Players);
-                        suppressed = window;
-                    }
-                    ranking.Refresh();
-                }
+                Poll();
             }
             ranking?.Draw(now);
         }
         catch (Exception error) { Fail(error); }
+    }
+
+    private void Poll()
+    {
+        var state = RunManager.Instance.IsInProgress ? RunManager.Instance.DebugOnlyGetState() : null;
+        if (state == null)
+        {
+            Clear();
+            moved.Clear();
+            status = null;
+            return;
+        }
+
+        var list = NRun.Instance?.GlobalUi?.MultiplayerPlayerContainer;
+        string reason = "waiting for player container";
+        Control? window = null;
+        if (syncSettings?.Invoke() == false) reason = "overlay disabled";
+        else if (list != null && Ranking.Alive(list) && state.Players.Count > 0)
+            window = Metrics.Find(out reason);
+
+        if (window == null)
+        {
+            Clear();
+            Report(reason);
+            return;
+        }
+        if (ranking != null && (!ranking.Valid || ranking.List != list || ranking.Window != window
+            || !ranking.Matches(state.Players)))
+        {
+            // QueueFree leaves both the root and native meters named until frame end.
+            // Never try to mount their replacements in this draw callback.
+            Clear();
+            Report("rebuilding player UI");
+            nextPoll = 0;
+            return;
+        }
+        if (ranking == null)
+        {
+            if (Metrics.Read(window) == null) { Report("waiting for dashboard data"); return; }
+            if (Ranking.Prepare(list!, state.Players, moved, out var seats) is { } wait) { Report(wait); return; }
+            ranking = new Ranking(list!, window, layers, Fail);
+            ranking.Mount(state.Players, seats, moved);
+            moved.Clear();
+            suppressed = window;
+        }
+        ranking.Refresh();
+        Report("active");
+    }
+
+    private void Report(string reason)
+    {
+        if (status == reason) return;
+        status = reason;
+        GD.Print($"[OppressiveCombatUI] PartyRanking: {reason}");
     }
 
     private void Fail(Exception error)
@@ -93,6 +140,7 @@ internal sealed class Module(CombatHudLayers layers) : IUiModule
     {
         stop = null;
         RenderingServer.FramePreDraw -= Render;
+        moved.Clear();
         try { Clear(); }
         finally
         {

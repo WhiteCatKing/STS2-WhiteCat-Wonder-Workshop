@@ -52,14 +52,21 @@ internal static class Metrics
             NotifySettings?.Invoke(host, null);
     }
 
-    internal static Control? Find(bool includeHidden = false)
+    internal static Control? Find(out string reason, bool includeHidden = false)
     {
-        if (Current.GetValue(null) is not CanvasLayer host || !GodotObject.IsInstanceValid(host) || !host.IsInsideTree()) return null;
+        reason = "waiting for dashboard host";
+        if (Current.GetValue(null) is not CanvasLayer host || !GodotObject.IsInstanceValid(host)
+            || !host.IsInsideTree() || host.IsQueuedForDeletion()) return null;
+        reason = "no player dashboard";
         foreach (Control window in ((IDictionary)Windows.GetValue(host)!).Values)
-            if (GodotObject.IsInstanceValid(window) && !window.IsQueuedForDeletion()
-                && (includeHidden || (window.IsVisibleInTree() && (bool)Active.GetValue(window)!))
-                && Error?.GetValue(window) == null && Meter.IsInstanceOfType(Renderer.GetValue(window)))
-                return window;
+        {
+            if (!GodotObject.IsInstanceValid(window) || window.IsQueuedForDeletion() || !window.IsInsideTree()
+                || !Meter.IsInstanceOfType(Renderer.GetValue(window))) continue;
+            if (Error?.GetValue(window) != null) reason = "dashboard renderer error";
+            else if (!includeHidden && !window.IsVisibleInTree()) reason = "dashboard hidden";
+            else if (!includeHidden && !(bool)Active.GetValue(window)!) reason = "dashboard inactive or collapsed";
+            else return window;
+        }
         return null;
     }
 
