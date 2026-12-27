@@ -13,7 +13,7 @@
 
 ## 安装与更新
 
-**v0.27.5**　[下载最新版 OppressiveCombatUI.zip](https://github.com/WhiteCatKing/STS2-OppressiveCombatUI/releases/latest/download/OppressiveCombatUI.zip) · [版本说明](https://github.com/WhiteCatKing/STS2-OppressiveCombatUI/releases/latest) · [更新日志](CHANGELOG.md)
+**v0.27.5**　[下载最新版 OppressiveCombatUI.zip](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest/download/OppressiveCombatUI.zip) · [版本说明](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest) · [更新日志](CHANGELOG.md)
 
 1. 安装并启用 [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295) 和 [律析 RitsuMetrics](https://steamcommunity.com/sharedfiles/filedetails/?id=3764641362)。
 2. 退出游戏，将安装包解压到游戏的 `mods` 目录。确认文件位于 `mods/OppressiveCombatUI/` 下。
