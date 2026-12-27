@@ -43,6 +43,9 @@ internal sealed class Module : IUiModule
                 self = manager.NetService.NetId;
                 run = active;
                 overlay = new Overlay(active, state, self, Fail);
+                // Subscribe at run mount, after the persistent HUD layout callbacks.
+                // Reading the native hitbox earlier can catch a deferred focus width.
+                RenderingServer.FramePreDraw += PlaceBubbles;
                 chat = new Conversation(state, self);
                 composer = new Composer(active, chat, overlay.Face, TrySend, Fail);
                 messages = new Messages(manager.NetService, state.Players.Select(p => p.NetId).ToArray(),
@@ -50,9 +53,15 @@ internal sealed class Module : IUiModule
             }
             ulong now = Time.GetTicksMsec();
             messages!.Poll(now);
-            overlay.Tick(now);
             composer!.Tick(now);
         }
+        catch (Exception e) { Fail(e); }
+    }
+
+    private void PlaceBubbles()
+    {
+        if (disable == null || overlay == null) return;
+        try { overlay.Tick(Time.GetTicksMsec()); }
         catch (Exception e) { Fail(e); }
     }
 
@@ -97,6 +106,7 @@ internal sealed class Module : IUiModule
         run = null;
         messages?.Dispose();
         messages = null;
+        if (overlay != null) RenderingServer.FramePreDraw -= PlaceBubbles;
         overlay?.Dispose();
         overlay = null;
     }

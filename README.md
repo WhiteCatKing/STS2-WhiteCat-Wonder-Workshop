@@ -2,7 +2,7 @@
 
 《杀戮尖塔 2》的本地界面 Mod。各模块独立开发。星空开关支持 Steam 房间和 Windows 本机双开。
 
-**v0.25.1**　请先启用 [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295) 和 [律析 RitsuMetrics](https://steamcommunity.com/sharedfiles/filedetails/?id=3764641362)。两个前置均需单独安装。清单只声明两个前置的标识，版本由它们各自的兼容要求决定。
+**v0.25.2**　请先启用 [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295) 和 [律析 RitsuMetrics](https://steamcommunity.com/sharedfiles/filedetails/?id=3764641362)。两个前置均需单独安装。清单只声明两个前置的标识，版本由它们各自的兼容要求决定。
 
 [联机气泡](src/Modules/ChatBubbles/README.md) 可从地图左侧的对话按钮打开。用鼠标点键盘或用实体键盘输入，Enter 发送，Alt + Enter 换行。右边拉手展开本局记录。收到文字才出现白底黑字气泡，完全展开后显示 5 秒。左键可以拖动或快速甩出，碰到屏幕边缘或其他气泡会反弹。气泡越大，能拉得越远。拖动只改变自己的画面。位置随本局保留，排名改变时尾巴跟随玩家栏。语音使用 Steam 麦克风和本地模型，转写后由玩家确认发送。
 

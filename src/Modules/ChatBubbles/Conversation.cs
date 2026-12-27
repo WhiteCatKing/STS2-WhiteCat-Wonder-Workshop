@@ -3,6 +3,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Platform;
+using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 using System.Text.Json;
@@ -12,11 +13,12 @@ namespace OppressiveCombatUI.Modules.ChatBubbles;
 internal sealed class Conversation
 {
     private static ModStorage Store => ModStorage.For("OppressiveCombatUI");
-    private static string FileName => $"chat/run-{SaveManager.Instance.CurrentProfileId}.jsonl";
+    private static string Slot => SaveManager.Instance.CurrentProfileId.ToString();
+    private static string Legacy => $"chat/run-{Slot}.jsonl";
     private const string Preferences = "chat/keyboard.json";
     private readonly Dictionary<string, string> choices = [];
-    private readonly string file;
-    private readonly string? identity;
+    private readonly string? file;
+    private readonly Journal? journal;
     private bool saved, ended;
     internal readonly List<string> Lines = [];
     internal Layout Language { get; private set; } = Layout.Get(LocManager.Instance.Language);
@@ -24,7 +26,6 @@ internal sealed class Conversation
 
     internal Conversation(RunState state, ulong me)
     {
-        file = FileName;
         try
         {
             if (Store.ReadText(Preferences) is string json &&
@@ -40,18 +41,40 @@ internal sealed class Conversation
         try
         {
             if (AccessTools.Field(typeof(RunManager), "_startTime")?.GetValue(RunManager.Instance) is not long start || start <= 0) return;
-            identity = JsonSerializer.Serialize(new[] { me.ToString(), start.ToString(), state.Rng.StringSeed });
-            if (Store.ReadText(file) is not string content) return;
+            var manager = RunManager.Instance;
+            bool localClock = manager.NetService is NetClientGameService &&
+                AccessTools.Field(typeof(RunManager), "_numReloads")?.GetValue(manager) is 0;
+            journal = new Journal(me, start, state.Rng.StringSeed,
+                string.Join(",", state.Players.Select(p => p.NetId).Order()), localClock);
+            file = journal.FileFor(Slot);
+            string? content = Store.ReadText(file);
+            bool legacy = content == null;
+            if (legacy) content = Store.ReadText(Legacy);
+            if (content == null) return;
             using var reader = new StringReader(content);
-            if (reader.ReadLine() != identity) { Store.Delete(file); return; }
-            saved = true;
+            var header = reader.ReadLine();
+            if (!journal.Matches(header))
+            {
+                // Never remove the other local window's legacy conversation.
+                if (!legacy) Delete(file);
+                return;
+            }
+            saved = !legacy && header == journal.Header;
             while (reader.ReadLine() is { } row)
             {
                 try { if (JsonSerializer.Deserialize<string>(row) is { } line) Lines.Add(line); }
                 catch (JsonException) { /* A partial append cannot invalidate earlier messages. */ }
             }
+            if (!saved && SaveAll() && legacy) Delete(Legacy);
         }
         catch (Exception e) { Warn(e); }
+    }
+
+    private bool SaveAll()
+    {
+        var text = new System.Text.StringBuilder().Append(journal!.Header).Append('\n');
+        foreach (var line in Lines) text.Append(JsonSerializer.Serialize(line)).Append('\n');
+        return saved = Store.WriteText(file!, text.ToString());
     }
 
     internal void Select(Layout language, string? method = null)
@@ -71,12 +94,10 @@ internal sealed class Conversation
         catch { nick = author.ToString(); }
         var line = nick.Replace('\n', ' ').Replace('\r', ' ') + "：" + text;
         Lines.Add(line);
-        if (identity == null) return;
+        if (journal == null || file == null) return;
         try
         {
-            string json = JsonSerializer.Serialize(line) + "\n";
-            if (saved) Store.AppendText(file, json);
-            else saved = Store.WriteText(file, identity + "\n" + json);
+            if (!saved || !Store.AppendText(file, JsonSerializer.Serialize(line) + "\n")) SaveAll();
         }
         catch (Exception e) { Warn(e); }
     }
@@ -86,10 +107,26 @@ internal sealed class Conversation
         if (ended) return;
         ended = true;
         Lines.Clear();
-        Delete(file);
+        if (file != null) Delete(file);
     }
 
-    internal static void DeletedSave() => Delete(FileName);
+    internal static void DeletedSave()
+    {
+        try
+        {
+            var manager = RunManager.Instance;
+            // An active run owns its journal until an actual end or abandon.
+            // Temporary save removal during a reload must not erase messages.
+            if (manager.IsInProgress || manager.IsCleaningUp) return;
+            Delete(Legacy);
+            string prefix = $"chat/run-{Slot}-";
+            foreach (var path in Store.List("chat"))
+                if (path.StartsWith(prefix, StringComparison.Ordinal) && path.EndsWith(".jsonl", StringComparison.Ordinal)
+                    && ulong.TryParse(path.AsSpan(prefix.Length, path.Length - prefix.Length - 6), out _))
+                    Delete(path);
+        }
+        catch (Exception e) { Warn(e); }
+    }
     private static void Delete(string name)
     {
         try { if (Store.Exists(name)) Store.Delete(name); }

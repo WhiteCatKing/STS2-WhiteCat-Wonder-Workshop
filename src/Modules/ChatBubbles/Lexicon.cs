@@ -65,7 +65,10 @@ internal sealed class Lexicon
         return ConvertText(simplified, language == "zht");
     }
 
-    internal static char Digit(char c) => c is >= 'a' and <= 'z' ? "22233344455566677778889999"[c - 'a'] : c;
+    // Read the letter groups like a phone and the digits like a PC numpad.
+    internal const string Keypad = "789456123";
+    internal static char Digit(char c) => c is >= 'a' and <= 'z'
+        ? "88899944455566611112223333"[c - 'a'] : c;
 
     private Lexicon(string kind)
     {

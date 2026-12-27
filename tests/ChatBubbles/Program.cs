@@ -6,16 +6,28 @@ void Require(bool ok, string reason)
     if (!ok) throw new Exception(reason);
 }
 
+var host = new Journal(1, 20, "seed", "1,1000", false);
+var peer = new Journal(1000, 21, "seed", "1,1000", true);
+Require(host.FileFor("1") != peer.FileFor("1") && host.FileFor("1") != host.FileFor("2"), "separate local files");
+Require(host.Matches(host.Header) && !peer.Matches(host.Header), "run identity");
+var reloaded = peer with { Start = 20, ClientClock = false };
+Require(reloaded.Matches(peer.Header) && reloaded.Matches(reloaded.Header), "first client SL uses host clock");
+Require(!reloaded.Matches((reloaded with { Start = 19 }).Header), "same seed new game");
+Require(!reloaded.Matches((peer with { Party = "1,2,1000" }).Header), "different party");
+Require(!host.Matches((host with { Seed = "other" }).Header), "different seed");
+Require(host.Matches("""["1","20","seed"]""") && !peer.Matches("""["1","20","seed"]"""), "only migrate own legacy log");
+Require(!host.Matches("{") && !host.Matches(null), "empty or invalid header");
 var pin = await Lexicon.For("pin");
 Require(pin.Find("nihao",true)[0]=="你好", "pinyin");
 Require(pin.Find("woye",true)[0]=="我也", "phrase");
 Require(pin.Find("nihaowoye",true).Contains("你好我也"), "segmentation");
 Require(pin.Find("shi",true).Length>12,"pagination");
+Require(Lexicon.Keypad == "789456123", "numpad rows");
 var nine = await Lexicon.For("nine");
-Require(nine.Find("54388", true).Contains("截图"), "nine");
-Require(new string("abcdefghijklmnopqrstuvwxyz".Select(Lexicon.Digit).ToArray()) == "22233344455566677778889999", "key groups");
-Require(nine.Find("943943", true)[0] == "谢谢", "keypad phrase");
-Require(nine.Find("943943943943943943", true).Length > 0, "rapid keypad entry");
+Require(nine.Find("54922", true).Contains("截图"), "nine");
+Require(new string("abcdefghijklmnopqrstuvwxyz".Select(Lexicon.Digit).ToArray()) == "88899944455566611112223333", "key groups");
+Require(nine.Find("349349", true)[0] == "谢谢", "keypad phrase");
+Require(nine.Find("349349349349349349", true).Length > 0, "rapid keypad entry");
 Require((await Lexicon.For("wubi")).Find("trnt",false)[0]=="我","wubi");
 Require((await Lexicon.For("stroke")).Find("hszh",false).Contains("五"),"stroke");
 Require(Lexicon.ConvertText("简体",true)=="簡體","traditional");

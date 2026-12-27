@@ -84,7 +84,7 @@ internal sealed partial class Composer
             "pin" or "hira" or "kata" => char.IsAsciiLetterLower(c),
             "wubi" => char.IsAsciiLetterLower(c),
             "stroke" => "hspnz".Contains(c),
-            "nine" => c is >= '2' and <= '9',
+            "nine" => c is >= '1' and <= '9' && c != Lexicon.Keypad[0],
             "hangul" => c is >= 'ㄱ' and <= 'ㅣ',
             _ => false
         }))
@@ -220,7 +220,7 @@ internal sealed partial class Composer
             int index = chosen / Page * Page + slot;
             if (slot < Page && index < words.Length) Commit(index);
         }
-        else if (key == Key.Kp1 && Mode == "nine" && !symbols) Act("split");
+        else if (key == Key.Kp7 && Mode == "nine" && !symbols) Act("split");
         else if (key is >= Key.Kp0 and <= Key.Kp9) Write(((int)key - (int)Key.Kp0).ToString());
         else
         {
