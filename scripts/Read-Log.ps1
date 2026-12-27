@@ -16,4 +16,4 @@ if ($Previous) {
 }
 Write-Host $path
 Get-Content -LiteralPath $path -Encoding UTF8 -Tail $Tail -Wait:$Follow |
-    Where-Object { $All -or $_ -match 'OppressiveCombatUI|压迫感战斗UI|ERROR|Exception|desync|checksum mismatch' }
+    Where-Object { $All -or $_ -match 'OppressiveCombatUI|白猫的奇幻工坊|压迫感战斗UI|ERROR|Exception|desync|checksum mismatch' }

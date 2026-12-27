@@ -1,4 +1,4 @@
-Oppressive Combat UI / ChatBubbles — independent data notices
+WhiteCat's Wonder Workshop / ChatBubbles — independent data notices
 
 These are standalone data files embedded in the managed assembly. No Android,
 Rime, whisper.cpp, ONNX, or native runtime code is bundled. Original plain text

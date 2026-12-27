@@ -27,7 +27,7 @@ internal static class RankingPage
         var percentages = toggles.FirstOrDefault(t => t.Id == "show_percentages");
         ModSettingsRegistry.Register(Owner, page => page
             .WithTitle(Text("实时排名", "即時排名", "Live ranking"))
-            .WithDescription(Text("压迫感战斗 UI · 左上角玩家栏", "壓迫感戰鬥 UI · 左上角玩家欄", "Oppressive Combat UI · Party HUD"))
+            .WithDescription(Text("白猫的奇幻工坊 · 左上角玩家栏", "白貓的奇幻工坊 · 左上角玩家欄", "WhiteCat's Wonder Workshop · Party HUD"))
             .WithSortOrder(100)
             .WithVisibleWhen(enabled)
             .AddSection("party", section =>
