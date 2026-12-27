@@ -2,6 +2,8 @@ using Godot;
 using OppressiveCombatUI.Core;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Models.Encounters;
+using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 
@@ -83,9 +85,19 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, CombatH
         }
         if (newcomers == null) return;
 
-        // Enemies entering together share a row. Later reinforcements never resize old slots.
-        foreach (var group in newcomers.GroupBy(bar => bar.Secondary).OrderBy(group => group.Key))
-            rows.Add(group.OrderBy(bar => bar.Center).ToArray());
+        // The parasite spawns its split one creature at a time. Their visuals can
+        // become ready on different frames, even in a different order on each peer.
+        bool IsSplit(Slot slot) => state.Encounter is PhrogParasiteElite && slot.Enemy.Monster is Wriggler;
+        foreach (var group in newcomers.GroupBy(s => (s.Secondary, Split: IsSplit(s))).OrderBy(g => g.Key.Secondary))
+        {
+            // Only extend the split row. Other reinforcements keep the existing
+            // rows fixed, including gaps left by enemies that have already died.
+            int index = group.Key.Split ? rows.FindIndex(row => IsSplit(row[0]) && row[0].Secondary == group.Key.Secondary) : -1;
+            if (index < 0)
+                rows.Add(group.OrderBy(s => s.Center).ToArray());
+            else
+                rows[index] = rows[index].Concat(group).OrderBy(s => s.Center).ToArray();
+        }
         GD.Print($"[OppressiveCombatUI] {state.Encounter?.Id.Entry} layout " +
             string.Join(" / ", rows.Select(row => string.Join(", ", row.Select(bar =>
                 $"{bar.Enemy.Monster?.Id.Entry}@{bar.Center:0}({bar.Weight})")))));
