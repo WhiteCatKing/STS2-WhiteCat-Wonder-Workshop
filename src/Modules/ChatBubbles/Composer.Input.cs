@@ -262,7 +262,12 @@ internal sealed partial class Composer
         if (m.Pressed)
         {
             if (!edit.HasFocus()) FocusEditor();
-            if (new Rect2(icon.Position, icon.Size).HasPoint(cursor)) { Toggle(); return; }
+            if (icon.IsVisibleInTree() && new Rect2(Vector2.Zero, icon.Size)
+                .HasPoint(icon.GetGlobalTransformWithCanvas().AffineInverse() * m.GlobalPosition))
+            {
+                Toggle();
+                return;
+            }
             if (menu != 0 && action is not ("language" or "method" or "more" or "less") && !action.StartsWith("lang/") && !action.StartsWith("mode/"))
             { menu = 0; return; }
             down = action;

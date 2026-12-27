@@ -14,7 +14,7 @@ internal sealed partial class Composer : IDisposable
     private readonly Action<Exception> fail;
     private readonly Microphone mic = new();
     private readonly CanvasLayer layer = new() { Name = "OCU_ChatInput", Layer = 127 };
-    private readonly Control icon = new() { Name = "Chat", Size = new(68, 68), PivotOffset = new(34, 34), MouseDefaultCursorShape = Control.CursorShape.PointingHand };
+    private readonly Control icon = new() { Name = "OCU_Chat", Visible = false, Size = new(68, 68), PivotOffset = new(34, 34), MouseDefaultCursorShape = Control.CursorShape.PointingHand };
     private readonly Control surface = new() { Name = "Keyboard", Visible = false, MouseFilter = Control.MouseFilterEnum.Stop };
     private readonly Control drawer = new() { Name = "History", MouseFilter = Control.MouseFilterEnum.Stop };
     private readonly TextEdit edit = new()
@@ -54,7 +54,6 @@ internal sealed partial class Composer : IDisposable
     {
         (run, chat, font, publish, fail) = (parent, data, face, send, error);
         if (run.HasNode(layer.Name.ToString())) throw new InvalidOperationException("Duplicate chat keyboard");
-        layer.AddChild(icon);
         layer.AddChild(surface);
         surface.AddChild(edit);
         surface.AddChild(drawer);
@@ -93,6 +92,9 @@ internal sealed partial class Composer : IDisposable
         window = parent.GetWindow();
         window.FocusExited += LostFocus;
         window.FocusEntered += SuppressIme;
+        // Only the editor needs an overlay. The launcher must inherit the
+        // native HUD's fade, clipping, and stacking below the game transition.
+        run.GlobalUi.TopBar.AddChild(icon);
         run.AddChild(layer);
     }
 
@@ -151,8 +153,13 @@ internal sealed partial class Composer : IDisposable
     }
     internal void Tick(ulong now)
     {
-        var map = run.GlobalUi.TopBar?.Map;
-        if (map == null || !GodotObject.IsInstanceValid(map) || !map.IsInsideTree()) return;
+        var bar = run.GlobalUi.TopBar;
+        var map = bar?.Map;
+        if (bar == null || !GodotObject.IsInstanceValid(map) || !map!.IsInsideTree())
+        {
+            if (GodotObject.IsInstanceValid(icon)) icon.Hide();
+            return;
+        }
         screen = run.GetViewport().GetVisibleRect().Size;
         var center = map.GetGlobalTransformWithCanvas() * (map.Size * .5f);
         // A pending RitsuLib notification can cover the same spot and take
@@ -175,9 +182,16 @@ internal sealed partial class Composer : IDisposable
                 }
             }
         }
-        center.X = Math.Min(iconLimit, center.X - Math.Max(76, map.Size.X - 5));
-        icon.Position = (center - icon.PivotOffset).Round();
+        var toBar = bar.GetGlobalTransformWithCanvas().AffineInverse();
+        var localCenter = toBar * center;
+        localCenter.X -= Math.Max(76, map.Size.X - 5);
+        if (float.IsFinite(iconLimit))
+            localCenter.X = Math.Min(localCenter.X, (toBar * new Vector2(iconLimit, center.Y)).X);
+        icon.Position = (localCenter - icon.PivotOffset).Round();
         icon.Visible = map.IsVisibleInTree();
+        bool blocked = NGame.Instance?.Transition?.InTransition == true;
+        icon.MouseFilter = blocked ? Control.MouseFilterEnum.Ignore : Control.MouseFilterEnum.Stop;
+        if (blocked) hot = pressed = false;
         float dt = last == 0 ? 0 : Math.Min(.1f, (now - last) / 1000f);
         last = now;
         float next = Mathf.MoveToward(iconScale, pressed ? .88f : hot ? 1.1f : 1, dt * 3);
@@ -247,6 +261,7 @@ internal sealed partial class Composer : IDisposable
             window.FocusExited -= LostFocus;
             window.FocusEntered -= SuppressIme;
         }
+        if (GodotObject.IsInstanceValid(icon)) { icon.Hide(); icon.QueueFree(); }
         if (GodotObject.IsInstanceValid(layer)) { layer.Visible = false; layer.QueueFree(); }
         foreach (var box in styles.Values) box.Dispose();
     }
