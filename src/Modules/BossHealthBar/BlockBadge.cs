@@ -37,8 +37,9 @@ internal sealed class BlockBadge(NHealthBar native, Control badge)
     }
 
     // Run after animation tweens so AnimateInBlock cannot flash at the old location.
-    public bool Place(Control view, Rect2 box, bool alive)
+    public bool Place(Control view, Rect2 box, bool alive, float textWidth, out ValueLayout layout)
     {
+        layout = new(0, 1, 0, 0);
         if (!Valid || !badge.IsInsideTree() || badge.GetParent() != parent) return false;
         if (!alive || !badge.Visible || !box.HasArea())
         {
@@ -55,11 +56,13 @@ internal sealed class BlockBadge(NHealthBar native, Control badge)
         var relative = view.GetGlobalTransformWithCanvas().AffineInverse()
                        * ((CanvasItem)parent).GetGlobalTransformWithCanvas();
         if (Math.Abs(relative.Determinant()) < .0001f || badge.Size.Y <= 0 || scale.Y == 0) return false;
-        float height = box.Size.Y * .94f;
-        var resized = scale * (height / (badge.Size.Y * Math.Abs(scale.Y * relative.Scale.Y)));
+        float naturalHeight = badge.Size.Y * Math.Abs(scale.Y * relative.Scale.Y);
+        float aspect = badge.Size.X * Math.Abs(scale.X * relative.Scale.X) / naturalHeight;
+        layout = ValueLayout.Measure(box.Size.X, box.Size.Y, textWidth, aspect);
+        var resized = scale * (layout.ShieldHeight / naturalHeight);
         if (!badge.Scale.IsEqualApprox(resized)) badge.Scale = resized;
         appliedScale = resized;
-        var center = new Vector2(box.Position.X + box.Size.Y * .52f, box.GetCenter().Y);
+        var center = box.GetCenter() + new Vector2(layout.ShieldX, 0);
         var offset = badge.GetTransform() * (badge.Size * .5f) - badge.Position;
         var pos = relative.AffineInverse() * center - offset;
         if (!badge.Position.IsEqualApprox(pos)) badge.Position = pos;

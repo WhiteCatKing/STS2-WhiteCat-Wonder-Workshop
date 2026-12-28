@@ -51,3 +51,19 @@ foreach (int doom in new[] { 0, 1, hp / 4, hp - poison - 1, hp - poison, hp + 1 
     count++;
 }
 Console.WriteLine($"BossHealthBar OK: 14 targeted cases and {count} boundary checks");
+
+foreach (float width in new float[] { 18, 70, 124, 170, 220, 980, 1040 })
+foreach (float height in new float[] { 21, 31.5f, 42 })
+foreach (float text in new float[] { 0, 48, 113, 250 })
+foreach (float aspect in new float[] { .8f, 1, 1.5f })
+{
+    var value = ValueLayout.Measure(width, height, text, aspect);
+    float left = value.ShieldX - aspect * value.ShieldHeight / 2;
+    float right = value.ShieldX + aspect * value.ShieldHeight / 2;
+    Check(left >= -width / 2 && right <= width / 2, "shield crossed segment");
+    Check(value.LabelX + text * value.LabelScale / 2 <= width / 2, "health crossed segment");
+    if (text > 0) Check(right < value.LabelX - text * value.LabelScale / 2, "shield covered health");
+    else Check(value.ShieldX == 0, "hidden health left a gap");
+    if (width >= 980) Check(value.ShieldHeight > height * 1.4f && value.LabelX == 0, "normal shield size");
+}
+Console.WriteLine("Shield layout OK: 252 cases");

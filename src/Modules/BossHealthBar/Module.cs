@@ -35,6 +35,9 @@ internal sealed class Module(CombatHudLayers layers) : IUiModule
             postfix: new HarmonyMethod(typeof(Module), nameof(ObservePoison)) { priority = Priority.Last });
         CombatManager.Instance.CombatSetUp += SetUp;
         CombatManager.Instance.CombatEnded += End;
+        // Re-enable from the HUD during an already visible encounter.
+        if (CombatManager.Instance is { IsInProgress: true, IsEnding: false } manager &&
+            manager.DebugOnlyGetState() is { } current) SetUp(current);
     }
 
     private void SetUp(CombatState state)

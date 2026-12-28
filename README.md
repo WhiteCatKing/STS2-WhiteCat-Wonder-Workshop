@@ -13,7 +13,7 @@
 
 ## 安装与更新
 
-**v0.27.5**　[下载白猫的奇幻工坊安装包](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest/download/OppressiveCombatUI.zip) · [版本说明](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest) · [更新日志](CHANGELOG.md)
+**v0.28.0**　[下载白猫的奇幻工坊安装包](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest/download/OppressiveCombatUI.zip) · [版本说明](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest) · [更新日志](CHANGELOG.md)
 
 1. 安装并启用 [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295) 和 [律析 RitsuMetrics](https://steamcommunity.com/sharedfiles/filedetails/?id=3764641362)。
 2. 退出游戏，将安装包直接解压到游戏的 `mods` 目录，不要额外套一层同名文件夹。确认文件位于 `mods/OppressiveCombatUI/` 下。
@@ -22,6 +22,10 @@
 本地分享包名为 `白猫的奇幻工坊-v<版本号>.zip`。包内保留原安装目录，和 GitHub 下载版、创意工坊版三选一即可。从「压迫感战斗 UI」升级时，直接覆盖原目录里的 DLL 和 JSON 即可。原来的配置继续使用，无需安装第二份。队友无需安装也能联机，想互相看见聊天气泡，双方都需要安装。
 
 ## 工坊使用指南
+
+### 只留下自己喜欢的功能
+
+进入对局，点右上角地图旁的圆形羽毛笔，打开[功能开关](src/Modules/WorkshopSettings/README.md)。十项功能可逐个开关，全部关闭后仍保留这个入口。设置保存在本机，重启后记住选择。打开开场大白字会从下次登场生效。联机时工坊入口在聊天按钮左边，计时器会自动左移。
 
 ### 联机聊天与实时排名
 
@@ -34,6 +38,8 @@ Boss 和精英房显示顶部血条时，左上角排名默认虚化，怪物血
 「状态栏显示」「图层提高」、笔刷粗细和星空开关保存在本机，读档、换局和重启后继续生效。排名指标、百分比和实时排名开关由律析管理。
 
 ### 地图与星潮笔刷
+
+悬停走过的节点时，历史信息卡会显示在执笔手和橡皮上方。
 
 [笔刷粗细](src/Modules/BrushSize/README.md) 在地图左下角扫帚右边。左键展开横向滑槽，右键恢复原宽。单人和联机均从左端的原宽向右调到 6 倍。笔尖位于滑槽上方，右侧预览圆框在所有角色和皮肤间保持同样的大小和位置。笔尖按实际大小显示，超出圆框的部分裁掉。调节只影响本人下一笔。联机加粗使用原版绘图点，单机读档后旧笔迹按原宽显示，新笔迹使用记住的宽度。关闭星潮后仍可调节角色画笔。
 
@@ -57,13 +63,13 @@ Steam 房间和 Windows 本机双开中，两人都开启星空时，双方的�
 
 [进场白字](src/Modules/EncounterIntro/README.md) 在 Boss、精英和盛碗虫（石）登场时替换“战斗开始”。白字伴随冲击声出现，约 2.1 秒后淡出，不接收点击或手柄焦点。原版和模组遭遇按游戏语言取名。萨卡兹字体来自罗醭坦的 [EndfieldByButan](https://github.com/lhclbt/Endfield_Font)，限非商业使用。
 
-[Boss 和精英顶部血条](src/Modules/BossHealthBar/README.md) 使用用户提供的《死亡细胞》普通红条切片，按实际血量分配左侧灾厄、中间生命或格挡色和右侧中毒预览，保留像素明暗和其他前景色段。每段扣血都会独立变白、下落和淡出。每段左端显示对应怪物的格挡盾和数字，中央显示白字黑边的血量，状态图标在对应段下方逐行居中。预选时，新版顶部血条会亮起圆角流动金框。同排按出场位置和生命上限分段，爪牙另起一排。异蛙寄生虫分裂后，四只扭动虫共用一排。阵亡段变灰后立即淡出，同排其他血条不挪位。等待重组的千足虫保留灰条，复活后原位恢复。瀑布巨兽蓄爆时显示实际生命和上限。格挡、状态图标或某段血条被临时接管时，只让出受影响的部分，解除后同场恢复。普通房保留原版血条。[怪物受击音效](src/Modules/MonsterHitSound/README.md) 随敌方每个正伤害数字播放。详见 [更新日志](CHANGELOG.md)。
+[Boss 和精英顶部血条](src/Modules/BossHealthBar/README.md) 使用用户提供的《死亡细胞》普通红条切片，按实际血量分配左侧灾厄、中间生命或格挡色和右侧中毒预览，保留像素明暗和其他前景色段。每段扣血都会独立变白、下落和淡出。每个敌人的放大格挡盾和格挡数字紧靠生命值左侧，中央显示白字黑边的血量，状态图标在对应段下方逐行居中。预选时，新版顶部血条会亮起圆角流动金框。同排按出场位置和生命上限分段，爪牙另起一排。异蛙寄生虫分裂后，四只扭动虫共用一排。阵亡段变灰后立即淡出，同排其他血条不挪位。等待重组的千足虫保留灰条，复活后原位恢复。瀑布巨兽蓄爆时显示实际生命和上限。格挡、状态图标或某段血条被临时接管时，只让出受影响的部分，解除后同场恢复。普通房保留原版血条。[怪物受击音效](src/Modules/MonsterHitSound/README.md) 随敌方每个正伤害数字播放。详见 [更新日志](CHANGELOG.md)。
 
 ## 与其他 Mod 共存
 
 检测到其他 Mod 接管同一布局或重复提供跳字音效时，仅停用相应模块，并在游戏日志中记录原因。自动停用持续到重启。其他作者独立绘制的界面和通过独立音频系统播放的效果可能无法自动识别。
 
-如需手动让出功能，在游戏的 `mods/OppressiveCombatUI/disabled-modules.txt` 中每行填写一个模块标识，保存后重启。填 `ChatBubbles` 停用联机气泡，填 `PartyRanking` 保留原版玩家栏和律析原浮窗，填 `EncounterIntro` 停用进场白字和对应冲击声，填 `BossHealthBar` 让出整套怪物顶部血条，填 `MonsterHitSound` 停用附加受击声，填 `RelicGrid` 恢复原版遗物栏，填 `MapUI` 恢复原版地图光标，填 `MapRotation` 停用地图翻转和视距调节，填 `StarBrush` 恢复角色或皮肤原有的笔迹显示，填 `BrushSize` 停用笔刷粗细调节。删除相应行后重启恢复。不创建此文件时默认启用全部模块。
+通常在游戏内关闭即可。若要强制停用并锁定开关，在游戏的 `mods/OppressiveCombatUI/disabled-modules.txt` 中每行填写一个模块标识，保存后重启。填 `ChatBubbles` 停用联机气泡，填 `PartyRanking` 保留原版玩家栏和律析原浮窗，填 `EncounterIntro` 停用进场白字和对应冲击声，填 `BossHealthBar` 让出整套怪物顶部血条，填 `MonsterHitSound` 停用附加受击声，填 `RelicGrid` 恢复原版遗物栏，填 `MapUI` 恢复原版地图光标，填 `MapRotation` 停用地图翻转和视距调节，填 `StarBrush` 恢复角色或皮肤原有的笔迹显示，填 `BrushSize` 停用笔刷粗细调节。删除相应行后重启恢复。不创建此文件时默认启用全部模块。
 
 ## 常用入口
 

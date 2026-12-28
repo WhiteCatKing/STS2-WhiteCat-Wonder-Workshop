@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Modules/BossHealthBar/ValueLayout.cs" Link="ValueLayout.cs" />
     <Compile Include="../../src/Modules/BossHealthBar/HealthSegments.cs" Link="HealthSegments.cs" />
   </ItemGroup>
 </Project>

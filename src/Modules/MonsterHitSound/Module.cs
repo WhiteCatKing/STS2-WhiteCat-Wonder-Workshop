@@ -76,7 +76,8 @@ internal sealed class Module : IUiModule
     private static void Stop(string reason)
     {
         failed = true;
-        Callable.From(() => disableModule?.Invoke(reason)).CallDeferred();
+        var stop = disableModule;
+        Callable.From(() => stop?.Invoke(reason)).CallDeferred();
     }
 
     public void Dispose()

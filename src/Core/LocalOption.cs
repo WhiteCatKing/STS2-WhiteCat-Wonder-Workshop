@@ -16,24 +16,32 @@ internal sealed class LocalOption<T>(string module, string name, T fallback) whe
         get => cached ??= Read();
         set
         {
-            if (cached?.Equals(value) == true) return;
-            cached = value;
+            // Existing controls keep the session value even if the disk is read-only.
+            if (!TrySet(value)) cached = value;
+        }
+    }
+
+    internal bool TrySet(T value)
+    {
+        if (cached?.Equals(value) == true) return true;
+        try
+        {
+            var path = Location;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                var path = Location;
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                try
-                {
-                    File.WriteAllText(temp, Convert.ToString(value, CultureInfo.InvariantCulture));
-                    File.Move(temp, path, true);
-                }
-                finally { if (File.Exists(temp)) File.Delete(temp); }
+                File.WriteAllText(temp, Convert.ToString(value, CultureInfo.InvariantCulture));
+                File.Move(temp, path, true);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                GD.PrintErr($"[OppressiveCombatUI] Could not save {module}/{name}: {e.Message}");
-            }
+            finally { if (File.Exists(temp)) File.Delete(temp); }
+            cached = value;
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            GD.PrintErr($"[OppressiveCombatUI] Could not save {module}/{name}: {e.Message}");
+            return false;
         }
     }
 

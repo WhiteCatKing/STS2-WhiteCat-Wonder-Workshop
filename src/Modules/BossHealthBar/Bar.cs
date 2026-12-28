@@ -114,8 +114,12 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
                 !GodotObject.IsInstanceValid(native) || !native.IsInsideTree() || native.IsQueuedForDeletion()) return;
             bool alive = !dead && boss.IsAlive;
             if (suspended) return;
-            if (block.Place(view, lastBox, alive)) shield.Apply();
+            if (block.Place(view, lastBox, alive, numbers ? textWidth : 0, out var layout)) shield.Apply();
             else shield.Restore();
+            var center = lastBox.GetCenter() + new Vector2(layout.LabelX, 0);
+            var pos = center - health.Size * .5f;
+            if (health.Position != pos) health.Position = pos;
+            if (health.Scale.X != layout.LabelScale) health.Scale = Vector2.One * layout.LabelScale;
             if (alive) palette.Refresh(view, boss);
         }
         catch (Exception e) { fail(e); }
@@ -137,6 +141,7 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
     }
 
     private Rect2 lastBox;
+    private float textWidth;
     private int lastHp = -1, lastMax = -1;
 
     public float Layout(Rect2 box, bool retained)
@@ -173,7 +178,8 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
             Redraw();
         }
         UpdateFade(!alive && (!retained || boss.Monster is TestSubject or PhrogParasite or WaterfallGiant));
-        if (health.Visible != numbers) health.Visible = numbers;
+        bool showing = health.Visible != numbers;
+        if (showing) health.Visible = numbers;
         int hp = alive ? boss.CurrentHp : 0;
         bool changed = numbers && (hp != lastHp || boss.MaxHp != lastMax);
         if (changed)
@@ -182,13 +188,17 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
             lastMax = boss.MaxHp;
             health.Text = $"{lastHp}/{lastMax}";
         }
-        if (lastBox != box || changed)
+        if (lastBox != box || changed || showing)
         {
             float size = Math.Min(box.Size.Y * .75f, box.Size.X / Math.Max(1, health.Text.Length) * 1.28f);
             health.AddThemeFontSizeOverride("font_size", Math.Max(1, Mathf.RoundToInt(size)));
             health.AddThemeConstantOverride("outline_size", Math.Max(2, Mathf.RoundToInt(size * .19f)));
             health.Size = box.Size;
-            health.Position = box.GetCenter() - health.Size * .5f;
+            health.PivotOffset = health.Size * .5f;
+            health.Position = box.GetCenter() - health.PivotOffset;
+            textWidth = numbers ? health.GetThemeFont("font").GetStringSize(health.Text,
+                HorizontalAlignment.Left, -1, health.GetThemeFontSize("font_size")).X +
+                health.GetThemeConstant("outline_size") : 0;
             lastBox = box;
             Redraw();
         }

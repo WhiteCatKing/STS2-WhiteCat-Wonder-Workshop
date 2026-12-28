@@ -7,7 +7,7 @@ using OppressiveCombatUI.Core;
 
 namespace OppressiveCombatUI.Modules.ChatBubbles;
 
-internal sealed class Module : IUiModule
+internal sealed class Module(TopBarSlots slots) : IUiModule
 {
     private Action<string>? disable;
     private NRun? run;
@@ -47,7 +47,7 @@ internal sealed class Module : IUiModule
                 // Reading the native hitbox earlier can catch a deferred focus width.
                 RenderingServer.FramePreDraw += PlaceBubbles;
                 chat = new Conversation(state, self);
-                composer = new Composer(active, chat, overlay.Face, TrySend, Fail);
+                composer = new Composer(slots, active, chat, overlay.Face, TrySend, Fail);
                 messages = new Messages(manager.NetService, state.Players.Select(p => p.NetId).ToArray(),
                     state.Rng.StringSeed, Receive);
             }

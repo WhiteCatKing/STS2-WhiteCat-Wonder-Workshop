@@ -8,7 +8,7 @@ namespace OppressiveCombatUI.Bootstrap;
 public static class EntryPoint
 {
     private const string Id = "OppressiveCombatUI";
-    private static readonly Dictionary<string, IUiModule> Active = new(StringComparer.OrdinalIgnoreCase);
+    private static IUiModule? settings;
     private static bool initialized;
 
     public static void Initialize()
@@ -16,26 +16,23 @@ public static class EntryPoint
         if (initialized) return;
         initialized = true;
         var disabled = ReadDisabled();
-        var factories = ModuleCatalog.CreateFactories();
-        foreach (var (key, create) in factories)
+        var slots = new TopBarSlots();
+        var switches = new List<ModuleSwitch>();
+        foreach (var (key, title, create) in ModuleCatalog.CreateFactories(slots))
         {
-            if (disabled.Contains(key))
-            {
-                GD.Print($"[{Id}] {key} disabled by configuration.");
-                continue;
-            }
-            try
-            {
-                var module = create();
-                Active.Add(key, module);
-                module.Attach(reason => Disable(key, reason));
-            }
-            catch (Exception error)
-            {
-                Disable(key, error.ToString());
-            }
+            var option = new LocalOption<bool>("Modules", key, true);
+            var toggle = new ModuleSwitch(key, title, create, option.TrySet, msg => GD.Print($"[{Id}] {msg}"));
+            switches.Add(toggle);
+            toggle.Start(option.Value, disabled.Contains(key));
+            if (toggle.Locked || !option.Value) GD.Print($"[{Id}] {key} disabled by configuration.");
         }
-        GD.Print($"[{Id}] Loaded {Active.Count}/{factories.Length} UI modules.");
+        GD.Print($"[{Id}] Loaded {switches.Count(m => m.Running)}/{switches.Count} UI modules.");
+        try
+        {
+            settings = ModuleCatalog.CreateSettings(switches.ToArray(), slots);
+            settings.Attach(DisableSettings);
+        }
+        catch (Exception error) { DisableSettings(error.ToString()); }
     }
 
     private static HashSet<string> ReadDisabled()
@@ -51,11 +48,12 @@ public static class EntryPoint
         return result;
     }
 
-    private static void Disable(string key, string reason)
+    private static void DisableSettings(string reason)
     {
-        GD.Print($"[{Id}] {key} disabled for this session: {reason}");
-        if (!Active.Remove(key, out var module)) return;
-        try { module.Dispose(); }
-        catch (Exception cleanup) { GD.PrintErr($"[{Id}] {key} cleanup: {cleanup}"); }
+        GD.PrintErr($"[{Id}] WorkshopSettings disabled for this session: {reason}");
+        var previous = settings;
+        settings = null;
+        try { previous?.Dispose(); }
+        catch (Exception e) { GD.PrintErr($"[{Id}] settings cleanup: {e.Message}"); }
     }
 }

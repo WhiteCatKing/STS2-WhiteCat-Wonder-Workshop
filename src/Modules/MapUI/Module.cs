@@ -24,6 +24,7 @@ internal sealed class Module : IUiModule
     private SceneTree? tree;
     private Action<string>? stop;
     private HandPair? rig;
+    private readonly HistoryLayer history = new();
     private ulong lastTick;
     private NMapScreen? screen;
     private NCursorManager? owner;
@@ -107,8 +108,16 @@ internal sealed class Module : IUiModule
                 Detach();
 
             if (!GodotObject.IsInstanceValid(map) || !map!.IsInsideTree() || !map.IsOpen ||
-                !map.IsVisibleInTree() || map.IsTraveling || !ActiveScreenContext.Instance.IsCurrent(map) ||
-                NControllerManager.Instance?.InputType != InputType.MouseAndKeyboard ||
+                !map.IsVisibleInTree() || map.IsTraveling || !ActiveScreenContext.Instance.IsCurrent(map))
+            {
+                history.Restore();
+                Release();
+                return;
+            }
+            // A history card may itself become the hovered control. Keep its draw order
+            // stable for the entire map view, including frames when the OS cursor takes over.
+            history.Update(NGame.Instance?.HoverTipsContainer);
+            if (NControllerManager.Instance?.InputType != InputType.MouseAndKeyboard ||
                 !map.GetWindow().HasFocus() || Input.MouseMode != Input.MouseModeEnum.Visible ||
                 Input.GetCurrentCursorShape() != Input.CursorShape.Arrow)
             {
@@ -154,7 +163,7 @@ internal sealed class Module : IUiModule
             {
                 rig = new HandPair();
                 screen = map;
-                rig.Root.ZIndex = 100;
+                rig.Root.ZIndex = HistoryLayer.Hands;
                 map.AddChild(rig.Root);
                 map.TreeExiting += Detach;
                 map.VisibilityChanged += OnVisibility;
@@ -185,7 +194,9 @@ internal sealed class Module : IUiModule
 
     private void OnVisibility()
     {
-        if (screen?.IsVisibleInTree() != true) Release();
+        if (screen?.IsVisibleInTree() == true) return;
+        history.Restore();
+        Release();
     }
 
     private void Release()
@@ -208,6 +219,7 @@ internal sealed class Module : IUiModule
 
     private void Detach()
     {
+        history.Restore();
         Release();
         if (GodotObject.IsInstanceValid(screen))
         {
