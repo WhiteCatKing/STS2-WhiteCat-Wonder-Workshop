@@ -13,7 +13,7 @@
 
 ## 安装与更新
 
-**v0.28.0**　[直接下载最新版](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest/download/WhiteCat-Wonder-Workshop.zip) · [版本说明](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest) · [更新日志](CHANGELOG.md)
+**当前源码 v0.28.1**　[直接下载最新版](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest/download/WhiteCat-Wonder-Workshop.zip) · [版本说明](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest) · [更新日志](CHANGELOG.md)
 
 1. 安装并启用 [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295) 和 [律析 RitsuMetrics](https://steamcommunity.com/sharedfiles/filedetails/?id=3764641362)。
 2. 退出游戏，将安装包直接解压到游戏的 `mods` 目录，不要额外套一层同名文件夹。确认文件位于 `mods/OppressiveCombatUI/` 下。
@@ -28,6 +28,12 @@
 进入对局，点右上角地图旁的圆形羽毛笔，打开[功能开关](src/Modules/WorkshopSettings/README.md)。十项功能可逐个开关，全部关闭后仍保留这个入口。设置保存在本机，重启后记住选择。打开开场大白字会从下次登场生效。联机时工坊入口在聊天按钮左边，计时器会自动左移。
 
 ![功能开关实机图，已关闭怪物受击音效和开场大白字](docs/workshop-settings.jpg)
+
+### 查看增益和减益
+
+- **看敌人**　把鼠标移到 Boss 或精英房顶部对应的血条上，主怪和爪牙都能分别查看全部可见状态。想同时看行动意图，移到敌人身上即可。
+- **看队友或自己**　把鼠标移到左上角对应的头像或血量栏上。即使收起状态栏，也能查看该玩家的状态。
+- **只看一项**　把鼠标移到血条下方、玩家头像下方或战场上的单个状态图标上，就能看到具体效果和相关关键词。无需点击，移开即收起。
 
 ### 联机聊天与实时排名
 

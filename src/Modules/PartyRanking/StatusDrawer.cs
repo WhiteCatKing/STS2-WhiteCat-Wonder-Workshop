@@ -1,4 +1,6 @@
 using Godot;
+using static OppressiveCombatUI.Modules.PartyRanking.BadgeGrid;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Powers;
 
@@ -7,8 +9,7 @@ namespace OppressiveCombatUI.Modules.PartyRanking;
 // Mirror the same visible powers as NPowerContainer. No second NPower, event subscriptions or hitboxes.
 internal sealed class StatusDrawer
 {
-    private const int Columns = 10, Cell = 34;
-    private readonly record struct Badge(Texture2D Icon, string Count, Color Color);
+    private readonly record struct Badge(PowerModel Model, Texture2D Icon, string Count, Color Color);
     private readonly List<Badge> badges = [];
     private readonly Control clip, content;
     private readonly Font font;
@@ -42,7 +43,7 @@ internal sealed class StatusDrawer
         foreach (var power in player.Creature.Powers)
         {
             if (!power.IsVisible || power.Icon is not { } icon) continue;
-            var badge = new Badge(icon, power.StackType == PowerStackType.Counter ? power.DisplayAmount.ToString() : "",
+            var badge = new Badge(power, icon, power.StackType == PowerStackType.Counter ? power.DisplayAmount.ToString() : "",
                 power.AmountLabelColor);
             if (index == badges.Count) { badges.Add(badge); changed = true; }
             else if (badges[index] != badge) { badges[index] = badge; changed = true; }
@@ -75,6 +76,14 @@ internal sealed class StatusDrawer
         content.Modulate = new Color(1, 1, 1, Math.Min(1, height / 3));
     }
 
+    internal PowerModel? IconAt(Vector2 point)
+    {
+        if (height < 1 || !clip.IsVisibleInTree()) return null;
+        var local = clip.GetGlobalTransformWithCanvas().AffineInverse() * point;
+        int index = BadgeGrid.Hit(local, height, content.Position.Y, badges.Count);
+        return index < 0 ? null : badges[index].Model;
+    }
+
     private void Paint()
     {
         if (badges.Count == 0) return;
@@ -83,7 +92,7 @@ internal sealed class StatusDrawer
         for (int i = 0; i < badges.Count; i++)
         {
             var badge = badges[i];
-            var at = new Vector2(11 + i % Columns * Cell, 4 + i / Columns * Cell);
+            var at = Origin(i);
             content.DrawTextureRect(badge.Icon, new Rect2(at, new(29, 29)), false);
             if (badge.Count.Length == 0) continue;
             int size = badge.Count.Length > 3 ? 11 : 15;

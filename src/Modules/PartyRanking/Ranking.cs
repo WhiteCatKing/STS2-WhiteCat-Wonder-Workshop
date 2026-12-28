@@ -43,6 +43,7 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
     private readonly Button toggle = new() { Name = "StatusToggle" };
     private readonly Button pin = new() { Name = "LayerToggle" };
     private SoftFocus? softFocus;
+    private PowerTips? tips;
     private ulong previousFrame;
     private readonly List<PlayerRow> visual = [];
 
@@ -101,6 +102,7 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         if (parent.HasNode("OCU_PartyRanking") || layer == 0 || mouse == Control.MouseBehaviorRecursiveEnum.Disabled)
             throw new InvalidOperationException("Player list or dashboard already managed by another UI.");
         parent.AddChild(root);
+        tips = new(root);
         // The transparent bottom of TopBar/BgImage extends over the title's click target.
         var top = parent.GetNodeOrNull<Control>("TopBar");
         parent.MoveChild(root, Math.Max(list.GetIndex(), top?.GetIndex() ?? 0) + 1);
@@ -312,10 +314,35 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         }
         settings.Position = new(0, 39 + y);
         pin.Position = new(228, settings.Position.Y - 1);
+        layers.RankingBounds = root.IsVisibleInTree() ? PanelBounds() : default;
         bool behind = layers.UpperBandOccupied && !pin.ButtonPressed && !PointerInside();
         root.ZIndex = behind ? CombatHudLayers.Recessed : 0;
         softFocus!.Set(behind);
         foreach (var row in rows) row.SetDepth(behind);
+        Inspect();
+    }
+
+    private void Inspect()
+    {
+        if (tips == null) return;
+        if (PowerTips.CanInspect(root, out var point, out var hit) && layers.RankingBounds.HasPoint(point))
+        {
+            foreach (var row in visual)
+            {
+                if (hit != null && !row.Owns(hit) && !PowerTips.Background(hit)) continue;
+                if (row.Inspect(point) is not { } target) continue;
+                tips.Show(target);
+                return;
+            }
+        }
+        tips.Clear();
+    }
+
+    private Rect2 PanelBounds()
+    {
+        var bounds = root.GetGlobalTransformWithCanvas() * new Rect2(0, 0, 358, pin.Position.Y + pin.Size.Y);
+        foreach (var row in rows) bounds = bounds.Merge(row.Bounds);
+        return bounds;
     }
 
     private bool PointerInside()
@@ -324,17 +351,15 @@ internal sealed class Ranking(NMultiplayerPlayerStateContainer list, Control win
         // drawer. No extra Control consuming mouse input over the combat scene.
         var hit = root.GetViewport().GuiGetHoveredControl();
         if (hit != null && root.IsAncestorOf(hit)) return true;
-        var bounds = new Rect2(root.GlobalPosition, new Vector2(358, pin.Position.Y + pin.Size.Y));
         foreach (var row in rows)
-        {
             if (hit != null && row.Owns(hit)) return true;
-            bounds = bounds.Merge(row.Bounds);
-        }
-        return bounds.HasPoint(root.GetGlobalMousePosition());
+        return layers.RankingBounds.HasPoint(root.GetViewport().GetMousePosition());
     }
 
     public void Dispose()
     {
+        layers.RankingBounds = default;
+        tips?.Clear();
         softFocus?.Set(false);
         if (GodotObject.IsInstanceValid(tree)) tree!.NodeAdded -= ObservePopup;
         if (hidden && GodotObject.IsInstanceValid(window))

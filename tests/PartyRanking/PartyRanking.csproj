@@ -8,6 +8,7 @@
     <GameDir Condition="'$(GameDir)' == ''">D:\steam\steamapps\common\Slay the Spire 2</GameDir>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Modules/PartyRanking/BadgeGrid.cs" Link="BadgeGrid.cs" />
     <Compile Include="../../src/Modules/PartyRanking/RowPose.cs" Link="RowPose.cs" />
     <Reference Include="GodotSharp" HintPath="$(GameDir)\data_sts2_windows_x86_64\GodotSharp.dll" />
   </ItemGroup>

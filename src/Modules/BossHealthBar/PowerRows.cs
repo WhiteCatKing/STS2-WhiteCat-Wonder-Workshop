@@ -1,4 +1,5 @@
 using Godot;
+using OppressiveCombatUI.Core;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 
 namespace OppressiveCombatUI.Modules.BossHealthBar;
@@ -96,6 +97,15 @@ internal sealed class PowerRows(NPowerContainer container)
         }
         icons.Clear();
         return bottom;
+    }
+
+    internal NPower? IconAt(Vector2 pointer)
+    {
+        if (!Active || !container.IsVisibleInTree()) return null;
+        foreach (var icon in placed.Keys)
+            if (GodotObject.IsInstanceValid(icon) && !icon.IsQueuedForDeletion() &&
+                icon.IsVisibleInTree() && PowerTips.Bounds(icon).HasPoint(pointer)) return icon;
+        return null;
     }
 
     public void Restore()

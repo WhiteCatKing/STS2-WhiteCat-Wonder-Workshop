@@ -33,3 +33,24 @@ var mixed = applied with { Position = new(original.Position.X, applied.Position.
 if (handoff.Released(mixed)) throw new Exception("Partially moved row was claimed");
 
 Console.WriteLine($"PartyRanking OK, {accepted} restored, {rejected} still in use, rounding and partial movement.");
+
+int checks = 0;
+foreach (float scale in new[] { 0.75f, 1f, 1.07f, 1.14f })
+foreach (int count in new[] { 1, 9, 10, 11, 13, 20, 24 })
+{
+    var transform = new Transform2D(0, new Vector2(scale, scale), 0, new Vector2(16, 172));
+    int full = 6 + 34 * ((count + 9) / 10);
+    foreach (int visible in new[] { 0, 1, 14, full - 8, full })
+    for (int index = 0; index < count + 3; ++index)
+    {
+        var center = new Vector2(26 + index % 10 * 34, 19 + index / 10 * 34 + visible - full);
+        var local = transform.AffineInverse() * (transform * center);
+        int expected = center.Y >= 0 && center.Y < visible && index < count ? index : -1;
+        if (BadgeGrid.Hit(local, visible, visible - full, count) != expected)
+            throw new Exception($"Badge {index}, visible={visible}, scale={scale}");
+        checks++;
+    }
+}
+foreach (var outside in new[] { new Vector2(6,10), new Vector2(44,5), new Vector2(352,8), new Vector2(20,36) })
+    if (BadgeGrid.Hit(outside, 74, 0, 20) != -1) throw new Exception("Gap hit");
+Console.WriteLine($"BadgeGrid OK: {checks} transformed cells and 4 gaps");

@@ -1,4 +1,5 @@
 using Godot;
+using OppressiveCombatUI.Core;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -207,6 +208,17 @@ internal sealed class Bar(Control parent, Creature boss, NCreature node, NHealth
         if (powers.Active) buffs.Apply();
         else buffs.Restore();
         return bottom;
+    }
+
+    internal PowerHit? Inspect(Vector2 pointer)
+    {
+        if (!Visible || dead || disposed || !boss.IsAlive || !Intact) return null;
+        var rect = view.GetGlobalTransformWithCanvas() * lastBox;
+        if (rect.HasPoint(pointer))
+            return new(boss, null, new Rect2(pointer.X - 5, rect.Position.Y, 10, rect.Size.Y));
+        if (powers.IconAt(pointer) is { } icon)
+            return new(boss, icon.Model, PowerTips.Bounds(icon));
+        return null;
     }
 
     private void UpdateFade(bool retiring)

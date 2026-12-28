@@ -1,4 +1,6 @@
 using Godot;
+using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using OppressiveCombatUI.Core;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -37,10 +39,12 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, CombatH
     private bool disposed;
 
     private bool stopping;
+    private PowerTips? tips;
 
     public void Mount()
     {
         room.Ui.AddChild(root);
+        tips = new(root);
         root.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         root.TreeExiting += Dispose;
         tree = root.GetTree();
@@ -116,7 +120,7 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, CombatH
             SyncEnemies();
             var frame = PixelBar.Bounds(root);
             layers.UpperBandOccupied = false;
-            if (!frame.HasArea()) return;
+            if (!frame.HasArea()) { tips?.Clear(); return; }
             bool onScreen = root.IsVisibleInTree();
             float y = frame.Position.Y;
             foreach (var row in rows)
@@ -141,8 +145,44 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, CombatH
                 }
                 y = bottom + frame.Size.Y * .21f;
             }
+            Inspect();
         }
         catch (Exception error) { Fail(error); }
+    }
+
+    private void Inspect()
+    {
+        if (tips == null) return;
+        if (PowerTips.CanInspect(root, out var point, out var hit) &&
+            (hit is NPower || (!layers.RankingBounds.HasPoint(point) && PowerTips.Background(hit))))
+        {
+            foreach (var slot in slots.Values)
+            {
+                if (slot.Display?.Inspect(point) is not { } target) continue;
+                // A real NPower can already have created a tooltip on its creature's
+                // hitbox. Keep that instance and its native subscription, moving only
+                // this tip beside the relocated icon. Never remove another owner's tip.
+                if (hit is NPower icon && ReferenceEquals(icon.Model, target.Power) &&
+                    NativeTip(slot.Node.Hitbox) is { } native)
+                {
+                    tips.Clear();
+                    PowerTips.Align(native, target.Anchor);
+                }
+                else tips.Show(target);
+                return;
+            }
+        }
+        tips.Clear();
+    }
+
+    private static NHoverTipSet? NativeTip(Control hitbox)
+    {
+        if (NGame.Instance?.HoverTipsContainer is not { } host) return null;
+        for (int i = host.GetChildCount() - 1; i >= 0; i--)
+            if (host.GetChild(i) is NHoverTipSet set && !set.IsQueuedForDeletion() &&
+                set.Get(NHoverTipSet.PropertyName._owner).AsGodotObject() == hitbox)
+                return set;
+        return null;
     }
 
     private void Fail(Exception error)
@@ -170,6 +210,7 @@ internal sealed class EncounterBars(NCombatRoom room, CombatState state, CombatH
         disposed = true;
         layers.UpperBandOccupied = false;
         if (GodotObject.IsInstanceValid(tree)) tree.ProcessFrame -= Tick;
+        tips?.Clear();
         ClearWave();
         if (!GodotObject.IsInstanceValid(root)) return;
         root.TreeExiting -= Dispose;

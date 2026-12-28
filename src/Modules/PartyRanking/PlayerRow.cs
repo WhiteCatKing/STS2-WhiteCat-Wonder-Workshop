@@ -201,6 +201,15 @@ internal sealed class PlayerRow : IDisposable
     internal Rect2 Bounds => new(body.GlobalPosition, new Vector2(RowArt.Size.X, RowArt.Size.Y + drawer.Height) * scale);
     internal bool Owns(Control hit) => native != null && (native == hit || native.IsAncestorOf(hit));
 
+    internal PowerHit? Inspect(Vector2 point)
+    {
+        if (!placed || !body.IsVisibleInTree() || !player.Creature.IsAlive) return null;
+        var area = PowerTips.Bounds(meter);
+        if (area.HasPoint(point)) return new(player.Creature, null, area);
+        if (drawer.IconAt(point) is not { } power) return null;
+        return new(player.Creature, power, new Rect2(area.Position.X, point.Y, area.Size.X, 1));
+    }
+
     internal void SetDepth(bool behind)
     {
         if (native == null) return;
