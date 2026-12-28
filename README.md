@@ -13,19 +13,21 @@
 
 ## 安装与更新
 
-**v0.28.0**　[下载白猫的奇幻工坊安装包](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest/download/OppressiveCombatUI.zip) · [版本说明](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest) · [更新日志](CHANGELOG.md)
+**v0.28.0**　[直接下载最新版](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest/download/WhiteCat-Wonder-Workshop.zip) · [版本说明](https://github.com/WhiteCatKing/STS2-WhiteCat-Wonder-Workshop/releases/latest) · [更新日志](CHANGELOG.md)
 
 1. 安装并启用 [RitsuLib](https://steamcommunity.com/sharedfiles/filedetails/?id=3747602295) 和 [律析 RitsuMetrics](https://steamcommunity.com/sharedfiles/filedetails/?id=3764641362)。
 2. 退出游戏，将安装包直接解压到游戏的 `mods` 目录，不要额外套一层同名文件夹。确认文件位于 `mods/OppressiveCombatUI/` 下。
 3. 重新启动游戏，在模组列表里找到「白猫的奇幻工坊」。
 
-本地分享包名为 `白猫的奇幻工坊-v<版本号>.zip`。包内保留原安装目录，和 GitHub 下载版、创意工坊版三选一即可。从「压迫感战斗 UI」升级时，直接覆盖原目录里的 DLL 和 JSON 即可。原来的配置继续使用，无需安装第二份。队友无需安装也能联机，想互相看见聊天气泡，双方都需要安装。
+发布页显示的中文包名与本地分享包一致，格式为 `白猫的奇幻工坊-v<版本号>.zip`。浏览器保存为 `WhiteCat-Wonder-Workshop.zip`。旧链接提供的兼容包内容相同，只下载一份即可。包内保留原安装目录，和 GitHub 下载版、创意工坊版三选一即可。从「压迫感战斗 UI」升级时，直接覆盖原目录里的 DLL 和 JSON 即可。原来的配置继续使用，无需安装第二份。队友无需安装也能联机，想互相看见聊天气泡，双方都需要安装。
 
 ## 工坊使用指南
 
 ### 只留下自己喜欢的功能
 
 进入对局，点右上角地图旁的圆形羽毛笔，打开[功能开关](src/Modules/WorkshopSettings/README.md)。十项功能可逐个开关，全部关闭后仍保留这个入口。设置保存在本机，重启后记住选择。打开开场大白字会从下次登场生效。联机时工坊入口在聊天按钮左边，计时器会自动左移。
+
+![功能开关实机图，已关闭怪物受击音效和开场大白字](docs/workshop-settings.jpg)
 
 ### 联机聊天与实时排名
 
